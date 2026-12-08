@@ -1,0 +1,32 @@
+name: Supabase keep-alive
+
+# פרויקט Supabase חינמי מושהה אחרי שבוע בלי פעילות.
+# הריצה הזו כותבת שורה אחת במסד הנתונים כל 3 ימים.
+on:
+  schedule:
+    - cron: "17 6 */3 * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write # לחידוש התזמון, ראו בהמשך
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping database
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/keepalive_ping" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            -H "Content-Type: application/json" -d '{}'
+
+      # במאגר ציבורי GitHub משבית תזמונים אחרי 60 יום בלי פעילות.
+      # הפעלה מחדש של ה-workflow דרך ה-API מאפסת את הספירה בלי commit.
+      - name: Keep schedule enabled
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow enable supabase-keepalive.yml --repo "$GITHUB_REPOSITORY"

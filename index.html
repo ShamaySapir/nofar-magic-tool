@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src https://*.supabase.co; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="light dark">
   <title>כלי Excel — פיצול ואיחוד קבצים</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E📊%3C/text%3E%3C/svg%3E">
@@ -13,12 +13,13 @@
   <a class="skip" href="#main">דלגי לתוכן</a>
   <main id="main">
     <h1>📊 כלי Excel</h1>
-    <p class="subtitle">פיצול קובץ Excel לפי העמודה הראשונה, ואיחוד קבצים מרובים</p>
-    <p class="privacy">🔒 הקבצים נשארים במחשב שלך — הכל מתבצע בדפדפן ושום דבר לא נשלח לשרת.</p>
+    <p class="subtitle">פיצול ואיחוד קבצי Excel, ושליחת דרישות לצוות המערכות</p>
+    <p class="privacy">🔒 קבצי ה-Excel נשארים במחשב שלך — הפיצול והאיחוד מתבצעים בדפדפן ושום קובץ לא נשלח לשרת. רק דרישות שנשלחות במסך הדרישות יוצאות מהמחשב.</p>
 
     <div class="tabs" role="tablist" aria-label="בחירת כלי">
       <button role="tab" id="tab-split" aria-controls="panel-split" aria-selected="true" data-tab="split">✂ פיצול</button>
       <button role="tab" id="tab-merge" aria-controls="panel-merge" aria-selected="false" tabindex="-1" data-tab="merge">🔗 איחוד</button>
+      <button role="tab" id="tab-requests" aria-controls="panel-requests" aria-selected="false" tabindex="-1" data-tab="requests">📝 דרישות</button>
     </div>
 
     <section id="panel-split" role="tabpanel" aria-labelledby="tab-split" class="card">
@@ -52,7 +53,68 @@
       </ul>
     </section>
 
-    <div id="status" role="status" aria-live="polite"></div>
+    <section id="panel-requests" role="tabpanel" aria-labelledby="tab-requests" class="card" hidden>
+      <div id="req-setup" class="msg warn" hidden>מסך הדרישות עוד לא הוגדר. יש למלא את פרטי Supabase בקובץ config.js (ראי README).</div>
+
+      <form id="req-login" class="form" hidden>
+        <p>כדי לשלוח דרישות ולראות את הלוג צריך להתחבר עם המייל שלך. נשלח אלייך קישור התחברות, בלי סיסמה.</p>
+        <label for="req-email">מייל</label>
+        <input type="email" id="req-email" autocomplete="email" required dir="ltr">
+        <button class="btn" type="submit">שלחי לי קישור התחברות ▸</button>
+      </form>
+
+      <div id="req-app" hidden>
+        <p class="who">מחוברת כ-<span id="req-user" dir="ltr"></span> · <button type="button" class="link" id="req-logout">התנתקי</button></p>
+
+        <form id="req-form" class="form" novalidate>
+          <h2>דרישה חדשה</h2>
+          <label for="req-title">כותרת <span aria-hidden="true">*</span></label>
+          <input id="req-title" maxlength="200" required>
+
+          <label for="req-description">תיאור</label>
+          <textarea id="req-description" rows="5" maxlength="5000" aria-describedby="req-count"></textarea>
+          <span class="hint" id="req-count">0/5000</span>
+
+          <div class="row">
+            <div>
+              <label for="req-priority">דחיפות</label>
+              <select id="req-priority">
+                <option value="low">נמוכה</option>
+                <option value="normal" selected>רגילה</option>
+                <option value="high">גבוהה</option>
+                <option value="urgent">דחוף</option>
+              </select>
+            </div>
+            <div>
+              <label for="req-due">תאריך יעד</label>
+              <input type="date" id="req-due">
+            </div>
+            <div>
+              <label for="req-assignee">מבצע/ת</label>
+              <select id="req-assignee"><option value="">— ללא —</option></select>
+            </div>
+          </div>
+          <button class="btn" type="submit">שלחי דרישה ▸</button>
+        </form>
+
+        <div class="log-head">
+          <h2>לוג דרישות</h2>
+          <button type="button" class="link" id="req-refresh">רענון ↻</button>
+        </div>
+        <div class="table-wrap">
+          <table id="req-log">
+            <thead>
+              <tr><th>נשלח</th><th>כותרת</th><th>מבקש/ת</th><th>דחיפות</th><th>יעד</th><th>מבצע/ת</th><th>סטטוס</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="hint" id="req-log-empty" hidden></p>
+      </div>
+      <div id="req-status" class="status" role="status" aria-live="polite"></div>
+    </section>
+
+    <div id="status" class="status" role="status" aria-live="polite"></div>
   </main>
   <script src="vendor/xlsx.full.min.js"></script>
   <script type="module" src="app.js"></script>
