@@ -10,6 +10,13 @@ export const MAX_TITLE = 200;
 export const MAX_DESCRIPTION = 5000;
 export const RATE_LIMIT_PER_HOUR = 20;
 
+// קבצים וקישורים מצורפים
+export const MAX_FILES = 5;
+export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+export const MAX_LINKS = 3;
+export const ALLOWED_EXTENSIONS = ["xlsx", "csv", "pdf", "png", "jpg", "jpeg", "gif", "webp", "heic"];
+export const ALLOWED_LINK_HOSTS = ["docs.google.com", "drive.google.com"];
+
 export class ValidationError extends Error {}
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -43,6 +50,54 @@ export function validateRequest(input) {
     due_date: dueRaw || null,
     assignee_trello_id: assignee || null,
   };
+}
+
+/** שם קובץ בטוח: בלי נתיב ובלי תווי בקרה, באורך סביר. */
+export function safeFileName(name) {
+  const base = String(name ?? "").split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  return base.slice(-120) || "file";
+}
+
+/** בודק רשימת קבצים ({name,size}). מחזיר שמות נקיים באותו סדר או זורק ValidationError. */
+export function validateFiles(files) {
+  const list = Array.isArray(files) ? files : [];
+  if (list.length > MAX_FILES) throw new ValidationError(`אפשר לצרף עד ${MAX_FILES} קבצים`);
+  return list.map((f) => {
+    const name = safeFileName(f?.name);
+    const ext = name.includes(".") ? name.split(".").pop().toLowerCase() : "";
+    if (!ALLOWED_EXTENSIONS.includes(ext)) {
+      throw new ValidationError(`הקובץ "${name}" לא נתמך. סוגים מותרים: ${ALLOWED_EXTENSIONS.join(", ")}`);
+    }
+    const size = Number(f?.size);
+    if (!Number.isFinite(size) || size <= 0) throw new ValidationError(`הקובץ "${name}" ריק`);
+    if (size > MAX_FILE_BYTES) throw new ValidationError(`הקובץ "${name}" גדול מ-${MAX_FILE_BYTES / 1024 / 1024}MB`);
+    return name;
+  });
+}
+
+/** בודק קישורים (Google Sheets / Docs / Drive בלבד, https). מחזיר רשימה נקייה בלי כפילויות. */
+export function validateLinks(links) {
+  const list = (Array.isArray(links) ? links : []).map((l) => String(l ?? "").trim()).filter(Boolean);
+  const out = [];
+  for (const raw of list) {
+    let u;
+    try { u = new URL(raw); } catch { throw new ValidationError(`הקישור "${raw.slice(0, 60)}" לא תקין`); }
+    if (u.protocol !== "https:" || u.username || u.password || !ALLOWED_LINK_HOSTS.includes(u.hostname) || raw.length > 500) {
+      throw new ValidationError("אפשר לצרף רק קישורים של Google Sheets / Docs / Drive (https)");
+    }
+    if (!out.includes(u.href)) out.push(u.href);
+  }
+  if (out.length > MAX_LINKS) throw new ValidationError(`אפשר לצרף עד ${MAX_LINKS} קישורים`);
+  return out;
+}
+
+/** תווית לקישור מצורף בכרטיס. */
+export function linkLabel(href) {
+  const u = new URL(href);
+  if (u.pathname.startsWith("/spreadsheets")) return "Google Sheets";
+  if (u.pathname.startsWith("/document")) return "Google Docs";
+  if (u.pathname.startsWith("/presentation")) return "Google Slides";
+  return "Google Drive";
 }
 
 /** בונה את שם ותיאור הכרטיס ב-Trello מתוך רשומת דרישה. */
