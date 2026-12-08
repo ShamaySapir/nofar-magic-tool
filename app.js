@@ -7,6 +7,22 @@ const MAX_BYTES = 50 * 1024 * 1024;
 const $ = (s) => document.querySelector(s);
 const state = { split: [], merge: [] };
 
+// ── Header text per tab ────────────────────────────────────────────────────
+const HEADERS = {
+  split: {
+    subtitle: "פיצול קובץ Excel לפי העמודה הראשונה לקבצים נפרדים",
+    privacy: "🔒 הקובץ נשאר במחשב שלך — הפיצול מתבצע בדפדפן ושום דבר לא נשלח לשרת.",
+  },
+  merge: {
+    subtitle: "איחוד כמה קבצי Excel עם אותן עמודות לקובץ אחד",
+    privacy: "🔒 הקבצים נשארים במחשב שלך — האיחוד מתבצע בדפדפן ושום דבר לא נשלח לשרת.",
+  },
+  requests: {
+    subtitle: "שליחת דרישות לצוות המערכות ומעקב אחריהן",
+    privacy: "📨 הדרישה נשמרת בלוג ונשלחת לצוות המערכות ב-Trello. קבצי Excel לא נשלחים.",
+  },
+};
+
 // ── Tabs ───────────────────────────────────────────────────────────────────
 const tabs = [...document.querySelectorAll('[role="tab"]')];
 function showTab(name, focus = false) {
@@ -17,6 +33,8 @@ function showTab(name, focus = false) {
     $(`#panel-${t.dataset.tab}`).hidden = !on;
     if (on && focus) t.focus();
   }
+  $("#subtitle").textContent = HEADERS[name].subtitle;
+  $("#privacy").textContent = HEADERS[name].privacy;
   history.replaceState(null, "", `#${name}`);
   setStatus([]);
   if (name === "requests") showRequests();
