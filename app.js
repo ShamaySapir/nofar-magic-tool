@@ -1,5 +1,6 @@
 import { zipSync } from "./vendor/fflate.mjs";
 import { splitWorkbook, mergeWorkbooks, UserError } from "./excel.js";
+import { consumeAuthRedirect, showRequests } from "./requests.js";
 
 const XLSX = window.XLSX;
 const MAX_BYTES = 50 * 1024 * 1024;
@@ -18,14 +19,19 @@ function showTab(name, focus = false) {
   }
   history.replaceState(null, "", `#${name}`);
   setStatus([]);
+  if (name === "requests") showRequests();
 }
 tabs.forEach((t) => t.addEventListener("click", () => showTab(t.dataset.tab)));
 $(".tabs").addEventListener("keydown", (e) => {
   if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
   const i = tabs.findIndex((t) => t.getAttribute("aria-selected") === "true");
-  showTab(tabs[(i + 1) % tabs.length].dataset.tab, true);
+  const step = e.key === "ArrowLeft" ? 1 : -1; // RTL: שמאלה = הלשונית הבאה
+  showTab(tabs[(i + step + tabs.length) % tabs.length].dataset.tab, true);
 });
-showTab(location.hash === "#merge" ? "merge" : "split");
+consumeAuthRedirect(); // חזרה מקישור ההתחברות → #requests
+window.addEventListener("hashchange", () => { if (consumeAuthRedirect()) showTab("requests"); });
+const initial = location.hash.slice(1);
+showTab(tabs.some((t) => t.dataset.tab === initial) ? initial : "split");
 
 // ── Status messages ────────────────────────────────────────────────────────
 function setStatus(items) {

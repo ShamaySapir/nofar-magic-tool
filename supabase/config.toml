@@ -1,0 +1,5 @@
+project_id = "nofar-magic-tool"
+
+# האימות מתבצע בתוך הפונקציה (כדי שבקשות CORS מקדימות יעברו)
+[functions.requests]
+verify_jwt = false

@@ -1,0 +1,201 @@
+// Edge Function: דרישות → Trello + לוג ב-Postgres
+//
+// GET  ?action=members            → חברי הלוח ב-Trello (לבחירת מבצע/ת)
+// POST {action:"create", ...}     → שמירה בלוג ופתיחת כרטיס
+// POST {action:"retry", id}       → ניסיון חוזר לדרישה שנכשלה
+//
+// המפתחות של Trello נשמרים רק כ-Secrets של Supabase ולא מגיעים לדפדפן.
+
+import {
+  buildCard,
+  corsHeaders,
+  RATE_LIMIT_PER_HOUR,
+  shortError,
+  validateRequest,
+  ValidationError,
+} from "../_shared/request-logic.js";
+
+const env = (name: string, required = true) => {
+  const v = Deno.env.get(name) ?? "";
+  if (required && !v) throw new Error(`Missing env ${name}`);
+  return v;
+};
+
+const SUPABASE_URL = env("SUPABASE_URL");
+const SERVICE_KEY = env("SUPABASE_SERVICE_ROLE_KEY");
+const TRELLO = "https://api.trello.com/1";
+
+class HttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+type Row = Record<string, any>;
+
+// ── עזרים ל-PostgREST עם service role ─────────────────────────────────────
+async function db(path: string, init: RequestInit = {}): Promise<any> {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    ...init,
+    headers: {
+      apikey: SERVICE_KEY,
+      Authorization: `Bearer ${SERVICE_KEY}`,
+      "Content-Type": "application/json",
+      Prefer: "return=representation",
+      ...(init.headers ?? {}),
+    },
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    console.error("db error", res.status, text);
+    throw new HttpError(500, "שגיאה בשמירת הנתונים");
+  }
+  return text ? JSON.parse(text) : null;
+}
+
+// ── אימות: משתמשת מחוברת וחברת צוות פעילה ────────────────────────────────
+async function authenticate(req: Request) {
+  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (!token) throw new HttpError(401, "יש להתחבר");
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new HttpError(401, "ההתחברות פגה, יש להתחבר מחדש");
+  const user = await res.json();
+  const email = String(user.email ?? "").toLowerCase();
+  const rows = await db(
+    `team_members?select=display_name&active=is.true&email=eq.${encodeURIComponent(email)}`,
+  );
+  if (!rows?.length) throw new HttpError(403, "אין לך הרשאה לשלוח דרישות");
+  return { id: user.id as string, email, name: rows[0].display_name as string };
+}
+
+// ── Trello ────────────────────────────────────────────────────────────────
+function trelloAuth() {
+  return `key=${encodeURIComponent(env("TRELLO_KEY"))}&token=${encodeURIComponent(env("TRELLO_TOKEN"))}`;
+}
+
+async function boardMembers(): Promise<{ id: string; name: string }[]> {
+  const res = await fetch(
+    `${TRELLO}/boards/${encodeURIComponent(env("TRELLO_BOARD_ID"))}/members?fields=fullName,username&${trelloAuth()}`,
+  );
+  if (!res.ok) {
+    console.error("trello members", res.status, await res.text());
+    throw new HttpError(502, "לא הצלחתי לטעון את חברי הלוח מ-Trello");
+  }
+  const members = await res.json();
+  return members
+    .map((m: Row) => ({ id: m.id, name: m.fullName || m.username }))
+    .sort((a: Row, b: Row) => a.name.localeCompare(b.name, "he"));
+}
+
+// מזהה הרשימה: TRELLO_LIST_ID אם הוגדר, אחרת לפי השם (ברירת מחדל Backlog)
+let listIdCache = "";
+async function listId(): Promise<string> {
+  if (listIdCache) return listIdCache;
+  const fixed = env("TRELLO_LIST_ID", false);
+  if (fixed) return (listIdCache = fixed);
+  const name = (env("TRELLO_LIST_NAME", false) || "Backlog").trim().toLowerCase();
+  const res = await fetch(
+    `${TRELLO}/boards/${encodeURIComponent(env("TRELLO_BOARD_ID"))}/lists?filter=open&fields=name&${trelloAuth()}`,
+  );
+  if (!res.ok) throw new Error(shortError(res.status, await res.text()));
+  const list = (await res.json()).find((l: Row) => String(l.name).trim().toLowerCase() === name);
+  if (!list) throw new Error(`Trello: לא נמצאה רשימה בשם "${name}" בלוח`);
+  return (listIdCache = list.id);
+}
+
+async function sendToTrello(row: Row): Promise<Row> {
+  const card: Row = buildCard(row, { toolUrl: env("TOOL_URL", false) });
+  if (!card.due) delete card.due;
+  if (!card.idMembers.length) delete card.idMembers;
+  let patch: Row;
+  try {
+    const res = await fetch(`${TRELLO}/cards?${trelloAuth()}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idList: await listId(), pos: "top", ...card }),
+    });
+    if (res.ok) {
+      const c = await res.json();
+      patch = { status: "sent", trello_card_id: c.id, trello_card_url: c.shortUrl ?? c.url, error: null };
+    } else {
+      patch = { status: "failed", error: shortError(res.status, await res.text()) };
+    }
+  } catch (e) {
+    const msg = String((e as Error)?.message ?? e).slice(0, 200);
+    patch = { status: "failed", error: msg.startsWith("Trello") ? msg : `Trello: ${msg}` };
+  }
+  const [updated] = await db(`requests?id=eq.${row.id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ ...patch, updated_at: new Date().toISOString() }),
+  });
+  return updated;
+}
+
+// ── פעולות ────────────────────────────────────────────────────────────────
+async function create(user: { id: string; name: string }, body: Row) {
+  const input = validateRequest(body);
+
+  const since = new Date(Date.now() - 3600_000).toISOString();
+  const recent = await db(
+    `requests?select=id&created_by=eq.${user.id}&created_at=gte.${encodeURIComponent(since)}&limit=${RATE_LIMIT_PER_HOUR + 1}`,
+  );
+  if (recent.length >= RATE_LIMIT_PER_HOUR) throw new HttpError(429, "נשלחו יותר מדי דרישות בשעה האחרונה, נסי שוב מאוחר יותר");
+
+  let assignee_name = null;
+  if (input.assignee_trello_id) {
+    const m = (await boardMembers()).find((x) => x.id === input.assignee_trello_id);
+    if (!m) throw new ValidationError("המבצע/ת שנבחר/ה אינו/ה חבר/ה בלוח");
+    assignee_name = m.name;
+  }
+
+  const [row] = await db("requests", {
+    method: "POST",
+    body: JSON.stringify({ ...input, assignee_name, created_by: user.id, requester_name: user.name }),
+  });
+  return await sendToTrello(row);
+}
+
+async function retry(body: Row) {
+  const id = Number(body?.id);
+  if (!Number.isInteger(id) || id <= 0) throw new ValidationError("מזהה לא תקין");
+  const [row] = await db(`requests?id=eq.${id}&select=*`);
+  if (!row) throw new HttpError(404, "הדרישה לא נמצאה");
+  if (row.status === "sent") return row;
+  // דרישה ב"בשליחה" עשויה עדיין להיות בדרך — לא שולחים פעמיים
+  if (row.status === "pending" && Date.now() - Date.parse(row.updated_at) < 120_000) {
+    throw new HttpError(409, "הדרישה עדיין בשליחה, נסי שוב בעוד דקה");
+  }
+  return await sendToTrello(row);
+}
+
+// ── שרת ───────────────────────────────────────────────────────────────────
+Deno.serve(async (req) => {
+  const cors = corsHeaders(req.headers.get("Origin"), Deno.env.get("ALLOWED_ORIGINS"));
+  const json = (status: number, data: unknown) =>
+    new Response(JSON.stringify(data), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  if (!cors["Access-Control-Allow-Origin"] && req.headers.get("Origin")) return json(403, { error: "מקור לא מורשה" });
+
+  try {
+    const user = await authenticate(req);
+    const url = new URL(req.url);
+
+    if (req.method === "GET" && url.searchParams.get("action") === "members") {
+      return json(200, { members: await boardMembers() });
+    }
+    if (req.method === "POST") {
+      const body = await req.json().catch(() => null);
+      if (body?.action === "create") return json(200, { request: await create(user, body) });
+      if (body?.action === "retry") return json(200, { request: await retry(body) });
+    }
+    return json(400, { error: "פעולה לא מוכרת" });
+  } catch (e) {
+    if (e instanceof ValidationError) return json(400, { error: e.message });
+    if (e instanceof HttpError) return json(e.status, { error: e.message });
+    console.error(e);
+    return json(500, { error: "שגיאה בלתי צפויה" });
+  }
+});
