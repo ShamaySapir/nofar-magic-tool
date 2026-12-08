@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  validateFiles, validateLinks, safeFileName, linkLabel, MAX_FILE_BYTES,
   validateRequest, buildCard, corsHeaders, shortError, formatDate, ValidationError, MAX_TITLE,
 } from "../supabase/functions/_shared/request-logic.js";
 
@@ -70,4 +71,38 @@ t("helpers", () => {
   assert.equal(shortError(500, "x".repeat(500)).length, "Trello 500: ".length + 200);
 });
 
+
+const badWith = (fn, re) => assert.throws(fn, (e) => e instanceof ValidationError && re.test(e.message));
+const MB = 1024 * 1024;
+
+t("files: allowed types and sizes", () => {
+  assert.deepEqual(validateFiles([{ name: "דוח.XLSX", size: 5 * MB }, { name: "a.png", size: 1 }]), ["דוח.XLSX", "a.png"]);
+  assert.deepEqual(validateFiles(undefined), []);
+  badWith(() => validateFiles([{ name: "a.exe", size: 10 }]), /לא נתמך/);
+  badWith(() => validateFiles([{ name: "noext", size: 10 }]), /לא נתמך/);
+  badWith(() => validateFiles([{ name: "a.pdf", size: MAX_FILE_BYTES + 1 }]), /גדול/);
+  badWith(() => validateFiles([{ name: "a.pdf", size: 0 }]), /ריק/);
+  badWith(() => validateFiles(Array.from({ length: 6 }, () => ({ name: "a.csv", size: 1 }))), /עד 5/);
+  assert.equal(validateFiles(Array.from({ length: 5 }, () => ({ name: "a.csv", size: 1 }))).length, 5);
+});
+
+t("files: names are sanitized", () => {
+  assert.equal(safeFileName("../../etc/passwd.csv"), "passwd.csv");
+  assert.equal(safeFileName("a\\b\\c.pdf"), "c.pdf");
+  assert.equal(safeFileName("x\u0000y.csv"), "xy.csv");
+});
+
+t("links: only https Google links, deduped and capped", () => {
+  const sheet = "https://docs.google.com/spreadsheets/d/abc/edit";
+  assert.deepEqual(validateLinks([sheet, ` ${sheet} `, ""]), [sheet]);
+  assert.deepEqual(validateLinks(undefined), []);
+  badWith(() => validateLinks(["http://docs.google.com/spreadsheets/d/a"]), /Google/);
+  badWith(() => validateLinks(["https://evil.example/spreadsheets"]), /Google/);
+  badWith(() => validateLinks(["https://docs.google.com.evil.example/x"]), /Google/);
+  badWith(() => validateLinks(["https://u:p@docs.google.com/x"]), /Google/);
+  badWith(() => validateLinks(["not a url"]), /לא תקין/);
+  badWith(() => validateLinks([1, 2, 3, 4].map((i) => `https://docs.google.com/spreadsheets/d/${i}`)), /עד 3/);
+  assert.equal(linkLabel(sheet), "Google Sheets");
+  assert.equal(linkLabel("https://drive.google.com/file/d/1"), "Google Drive");
+});
 console.log(`\n${n} tests passed`);

@@ -2,6 +2,7 @@
 // אין כאן שום מפתח סודי — המפתחות של Trello יושבים רק ב-Edge Function.
 
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
+import { validateFiles, validateLinks, ValidationError } from "./supabase/functions/_shared/request-logic.js";
 
 const $ = (s) => document.querySelector(s);
 const SESSION_KEY = "nmt-session";
@@ -78,7 +79,8 @@ async function authed(url, init = {}) {
     headers: {
       apikey: SUPABASE_ANON_KEY,
       Authorization: `Bearer ${s.access_token}`,
-      "Content-Type": "application/json",
+      // בשליחת קבצים (FormData) הדפדפן קובע את הכותרת בעצמו
+      ...(init.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...(init.headers ?? {}),
     },
   });
@@ -164,6 +166,7 @@ async function submit(e) {
   const btn = form.querySelector('button[type="submit"]');
   const body = {
     action: "create",
+    links: $("#req-links").value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean),
     title: $("#req-title").value,
     description: $("#req-description").value,
     priority: $("#req-priority").value,
@@ -171,11 +174,29 @@ async function submit(e) {
     assignee_trello_id: $("#req-assignee").value || null,
   };
   if (!body.title.trim()) { say("error", "יש למלא כותרת"); $("#req-title").focus(); return; }
-  btn.disabled = true;
-  say("ok", "שולחת ל-Trello…");
+  const files = [...$("#req-files").files];
   try {
-    const { request } = await authed(FN_URL, { method: "POST", body: JSON.stringify(body) });
-    if (request.status === "sent") {
+    validateFiles(files);
+    body.links = validateLinks(body.links);
+  } catch (err) {
+    if (!(err instanceof ValidationError)) throw err;
+    say("error", err.message);
+    return;
+  }
+  btn.disabled = true;
+  say("ok", files.length ? "מעלה קבצים ושולחת ל-Trello…" : "שולחת ל-Trello…");
+  try {
+    let payload = JSON.stringify(body);
+    if (files.length) {
+      payload = new FormData();
+      payload.append("data", JSON.stringify(body));
+      for (const f of files) payload.append("files", f, f.name);
+    }
+    const { request } = await authed(FN_URL, { method: "POST", body: payload });
+    if (request.status === "sent" && request.error) {
+      say("warn", `הדרישה נשלחה, אבל ${request.error}. אפשר לצרף אותם ידנית בכרטיס ב-Trello.`);
+      form.reset();
+    } else if (request.status === "sent") {
       say("ok", "הדרישה נשלחה ונוצר כרטיס ב-Backlog ✓");
       form.reset();
     } else {
@@ -218,7 +239,7 @@ async function loadLog() {
   const empty = $("#req-log-empty");
   try {
     const rows = await authed(
-      `${SUPABASE_URL}/rest/v1/requests?select=id,created_at,requester_name,title,priority,due_date,assignee_name,status,trello_card_url,error&order=created_at.desc&limit=200`,
+      `${SUPABASE_URL}/rest/v1/requests?select=id,created_at,requester_name,title,priority,due_date,assignee_name,status,trello_card_url,error,attachment_names,links&order=created_at.desc&limit=200`,
     );
     tbody.replaceChildren(
       ...rows.map((r) => {
@@ -232,8 +253,16 @@ async function loadLog() {
           a.textContent = r.title;
           title.append(a);
         } else title.textContent = r.title;
+        const att = (r.attachment_names?.length ?? 0) + (r.links?.length ?? 0);
+        if (att) {
+          const clip = document.createElement("span");
+          clip.textContent = ` 📎${att}`;
+          clip.title = [...(r.attachment_names ?? []), ...(r.links ?? [])].join("\n");
+          title.append(clip);
+        }
 
-        const st = cell(STATUS[r.status] ?? r.status, `st-${r.status}`);
+        const partial = r.status === "sent" && r.error;
+        const st = cell(partial ? "⚠️ נשלח, ללא חלק מהקבצים" : STATUS[r.status] ?? r.status, `st-${r.status}`);
         if (r.error) st.title = r.error;
         if (r.status !== "sent") {
           const b = document.createElement("button");

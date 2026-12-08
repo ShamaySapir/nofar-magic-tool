@@ -1,7 +1,8 @@
 // Edge Function: דרישות → Trello + לוג ב-Postgres
 //
 // GET  ?action=members            → חברי הלוח ב-Trello (לבחירת מבצע/ת)
-// POST {action:"create", ...}     → שמירה בלוג ופתיחת כרטיס
+// POST {action:"create", ...}     → שמירה בלוג ופתיחת כרטיס (JSON, או multipart עם קבצים:
+//                                   שדה data = ה-JSON, ושדות files = הקבצים)
 // POST {action:"retry", id}       → ניסיון חוזר לדרישה שנכשלה
 //
 // המפתחות של Trello נשמרים רק כ-Secrets של Supabase ולא מגיעים לדפדפן.
@@ -9,8 +10,13 @@
 import {
   buildCard,
   corsHeaders,
+  linkLabel,
+  MAX_FILE_BYTES,
+  MAX_FILES,
   RATE_LIMIT_PER_HOUR,
   shortError,
+  validateFiles,
+  validateLinks,
   validateRequest,
   ValidationError,
 } from "../_shared/request-logic.js";
@@ -105,7 +111,40 @@ async function listId(): Promise<string> {
   return (listIdCache = list.id);
 }
 
-async function sendToTrello(row: Row): Promise<Row> {
+async function attachToCard(cardId: string, init: RequestInit): Promise<boolean> {
+  try {
+    const res = await fetch(`${TRELLO}/cards/${cardId}/attachments?${trelloAuth()}`, { method: "POST", ...init });
+    if (!res.ok) console.error("trello attach", res.status, (await res.text()).slice(0, 200));
+    return res.ok;
+  } catch (e) {
+    console.error("trello attach", e);
+    return false;
+  }
+}
+
+// מצרף קישורים וקבצים לכרטיס. מחזיר את מה שלא הצליח לצרף.
+async function attachAll(cardId: string, row: Row, files: { file: File; name: string }[]): Promise<string[]> {
+  const failed: string[] = [];
+  for (const href of row.links ?? []) {
+    const ok = await attachToCard(cardId, {
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: href, name: linkLabel(href) }),
+    });
+    if (!ok) failed.push(linkLabel(href));
+  }
+  for (const { file, name } of files) {
+    const fd = new FormData();
+    fd.append("file", file, name);
+    fd.append("name", name);
+    if (!(await attachToCard(cardId, { body: fd }))) failed.push(name);
+  }
+  // קבצים שנשמרו בדרישה אבל לא הגיעו איתה (ניסיון חוזר) לא ניתנים לצירוף
+  const sent = new Set(files.map((f) => f.name));
+  for (const n of row.attachment_names ?? []) if (!sent.has(n)) failed.push(n);
+  return failed;
+}
+
+async function sendToTrello(row: Row, files: { file: File; name: string }[] = []): Promise<Row> {
   const card: Row = buildCard(row, { toolUrl: env("TOOL_URL", false) });
   if (!card.due) delete card.due;
   if (!card.idMembers.length) delete card.idMembers;
@@ -118,7 +157,13 @@ async function sendToTrello(row: Row): Promise<Row> {
     });
     if (res.ok) {
       const c = await res.json();
-      patch = { status: "sent", trello_card_id: c.id, trello_card_url: c.shortUrl ?? c.url, error: null };
+      const failed = await attachAll(c.id, row, files);
+      patch = {
+        status: "sent",
+        trello_card_id: c.id,
+        trello_card_url: c.shortUrl ?? c.url,
+        error: failed.length ? `הכרטיס נוצר אבל לא צורפו: ${failed.join(", ").slice(0, 300)}` : null,
+      };
     } else {
       patch = { status: "failed", error: shortError(res.status, await res.text()) };
     }
@@ -134,8 +179,10 @@ async function sendToTrello(row: Row): Promise<Row> {
 }
 
 // ── פעולות ────────────────────────────────────────────────────────────────
-async function create(user: { id: string; name: string }, body: Row) {
+async function create(user: { id: string; name: string }, body: Row, files: File[] = []) {
   const input = validateRequest(body);
+  const links = validateLinks(body.links);
+  const names = validateFiles(files.map((f) => ({ name: f.name, size: f.size })));
 
   const since = new Date(Date.now() - 3600_000).toISOString();
   const recent = await db(
@@ -152,9 +199,16 @@ async function create(user: { id: string; name: string }, body: Row) {
 
   const [row] = await db("requests", {
     method: "POST",
-    body: JSON.stringify({ ...input, assignee_name, created_by: user.id, requester_name: user.name }),
+    body: JSON.stringify({
+      ...input,
+      links,
+      attachment_names: names,
+      assignee_name,
+      created_by: user.id,
+      requester_name: user.name,
+    }),
   });
-  return await sendToTrello(row);
+  return await sendToTrello(row, files.map((file, i) => ({ file, name: names[i] })));
 }
 
 async function retry(body: Row) {
@@ -187,8 +241,19 @@ Deno.serve(async (req) => {
       return json(200, { members: await boardMembers() });
     }
     if (req.method === "POST") {
-      const body = await req.json().catch(() => null);
-      if (body?.action === "create") return json(200, { request: await create(user, body) });
+      let body: Row | null = null;
+      let files: File[] = [];
+      if ((req.headers.get("content-type") ?? "").startsWith("multipart/form-data")) {
+        // חסימה מוקדמת של בקשות גדולות מדי, לפני קריאת הגוף לזיכרון
+        const len = Number(req.headers.get("content-length") ?? 0);
+        if (len > MAX_FILES * MAX_FILE_BYTES + 1_000_000) throw new HttpError(413, "הקבצים גדולים מדי");
+        const fd = await req.formData().catch(() => null);
+        body = fd ? (() => { try { return JSON.parse(String(fd.get("data") ?? "")); } catch { return null; } })() : null;
+        files = fd ? fd.getAll("files").filter((f): f is File => f instanceof File) : [];
+      } else {
+        body = await req.json().catch(() => null);
+      }
+      if (body?.action === "create") return json(200, { request: await create(user, body, files) });
       if (body?.action === "retry") return json(200, { request: await retry(body) });
     }
     return json(400, { error: "פעולה לא מוכרת" });
