@@ -89,6 +89,22 @@ async function boardMembers(): Promise<{ id: string; name: string }[]> {
     .sort((a: Row, b: Row) => a.name.localeCompare(b.name, "he"));
 }
 
+// מזהה הרשימה: TRELLO_LIST_ID אם הוגדר, אחרת לפי השם (ברירת מחדל Backlog)
+let listIdCache = "";
+async function listId(): Promise<string> {
+  if (listIdCache) return listIdCache;
+  const fixed = env("TRELLO_LIST_ID", false);
+  if (fixed) return (listIdCache = fixed);
+  const name = (env("TRELLO_LIST_NAME", false) || "Backlog").trim().toLowerCase();
+  const res = await fetch(
+    `${TRELLO}/boards/${encodeURIComponent(env("TRELLO_BOARD_ID"))}/lists?filter=open&fields=name&${trelloAuth()}`,
+  );
+  if (!res.ok) throw new Error(shortError(res.status, await res.text()));
+  const list = (await res.json()).find((l: Row) => String(l.name).trim().toLowerCase() === name);
+  if (!list) throw new Error(`Trello: לא נמצאה רשימה בשם "${name}" בלוח`);
+  return (listIdCache = list.id);
+}
+
 async function sendToTrello(row: Row): Promise<Row> {
   const card: Row = buildCard(row, { toolUrl: env("TOOL_URL", false) });
   if (!card.due) delete card.due;
@@ -98,7 +114,7 @@ async function sendToTrello(row: Row): Promise<Row> {
     const res = await fetch(`${TRELLO}/cards?${trelloAuth()}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ idList: env("TRELLO_LIST_ID"), pos: "top", ...card }),
+      body: JSON.stringify({ idList: await listId(), pos: "top", ...card }),
     });
     if (res.ok) {
       const c = await res.json();
@@ -107,7 +123,8 @@ async function sendToTrello(row: Row): Promise<Row> {
       patch = { status: "failed", error: shortError(res.status, await res.text()) };
     }
   } catch (e) {
-    patch = { status: "failed", error: `Trello: ${String((e as Error)?.message ?? e).slice(0, 200)}` };
+    const msg = String((e as Error)?.message ?? e).slice(0, 200);
+    patch = { status: "failed", error: msg.startsWith("Trello") ? msg : `Trello: ${msg}` };
   }
   const [updated] = await db(`requests?id=eq.${row.id}`, {
     method: "PATCH",

@@ -30,12 +30,9 @@ The **📝 דרישות** tab lets team members (Nofar, Rinat or a substitute) s
 
 ### 1. Trello
 1. מומלץ: לפתוח משתמש Trello ייעודי (למשל "מערכת דרישות") ולצרף אותו **רק** ללוח הזה. הטוקן פועל בשם המשתמש ובכל הלוחות שלו.
-2. מחוברת כמשתמש הזה: https://trello.com/power-ups/admin → New → ליצור Power-Up פרטי → **API key** → ליצור **Token**.
-3. במחשב שלך, מתוך תיקיית המאגר:
-   ```sh
-   TRELLO_KEY=... TRELLO_TOKEN=... node scripts/trello-setup.mjs
-   ```
-   הסקריפט יוצר את הרשימה `Backlog` (אם חסרה) ומדפיס את `TRELLO_BOARD_ID` ו-`TRELLO_LIST_ID`.
+2. ליצור בלוח רשימה בשם `Backlog` (הפונקציה מוצאת אותה לפי השם).
+3. מחוברת כמשתמש הייעודי: https://trello.com/power-ups/admin → New → Power-Up פרטי → **API key** → ליצור **Token**.
+4. (אופציונלי) `TRELLO_KEY=... TRELLO_TOKEN=... node scripts/trello-setup.mjs` — בודק את הגישה, יוצר את `Backlog` אם חסרה ומדפיס את המזהים.
 
 ### 2. Supabase
 1. Authentication → Sign In / Providers → Email: מופעל. **לכבות** "Allow new users to sign up".
@@ -45,7 +42,8 @@ The **📝 דרישות** tab lets team members (Nofar, Rinat or a substitute) s
    | שם | ערך |
    |---|---|
    | `TRELLO_KEY`, `TRELLO_TOKEN` | משלב 1 |
-   | `TRELLO_BOARD_ID`, `TRELLO_LIST_ID` | מהפלט של הסקריפט |
+   | `TRELLO_BOARD_ID` | `sM8qknZc` (מתוך כתובת הלוח) |
+   | `TRELLO_LIST_NAME` (אופציונלי) | ברירת מחדל `Backlog`. או `TRELLO_LIST_ID` למזהה קבוע |
    | `ALLOWED_ORIGINS` | `https://shamaysapir.github.io,http://localhost:8000` |
    | `TOOL_URL` | `https://shamaysapir.github.io/nofar-magic-tool/#requests` |
 
