@@ -56,7 +56,7 @@ create policy "team members read requests" on public.requests
 
 -- הרשאות מפורשות, כדי שהכל יעבוד גם כשהאפשרות
 -- "Grant API access to new tables automatically" כבויה בפרויקט.
-revoke all on public.requests, public.team_members, public.keepalive from anon, authenticated;
+revoke all on public.requests, public.team_members from anon, authenticated;
 grant select on public.requests, public.team_members to authenticated;
 
 -- ── keep-alive לפרויקט חינמי ────────────────────────────────────────────
@@ -65,6 +65,7 @@ create table if not exists public.keepalive (
   last_ping timestamptz
 );
 alter table public.keepalive enable row level security;
+revoke all on public.keepalive from anon, authenticated;
 
 create or replace function public.keepalive_ping()
 returns timestamptz
