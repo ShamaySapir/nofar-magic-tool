@@ -53,7 +53,11 @@ alter table public.requests enable row level security;
 drop policy if exists "team members read requests" on public.requests;
 create policy "team members read requests" on public.requests
   for select to authenticated using (public.is_team_member());
-revoke insert, update, delete on public.requests from anon, authenticated;
+
+-- הרשאות מפורשות, כדי שהכל יעבוד גם כשהאפשרות
+-- "Grant API access to new tables automatically" כבויה בפרויקט.
+revoke all on public.requests, public.team_members, public.keepalive from anon, authenticated;
+grant select on public.requests, public.team_members to authenticated;
 
 -- ── keep-alive לפרויקט חינמי ────────────────────────────────────────────
 create table if not exists public.keepalive (
