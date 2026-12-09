@@ -17,6 +17,17 @@ export const MAX_LINKS = 3;
 export const ALLOWED_EXTENSIONS = ["xlsx", "csv", "docx", "doc", "pdf", "png", "jpg", "jpeg", "gif", "webp", "heic"];
 export const ALLOWED_LINK_HOSTS = ["docs.google.com", "drive.google.com"];
 
+// סטטוס טיפול (בנפרד מסטטוס השליחה ל-Trello)
+export const WORK_STATUSES = {
+  new: "חדש",
+  in_progress: "בטיפול",
+  blocked: "חסום",
+  waiting: "ממתין למענה",
+  done: "הושלם",
+};
+export const MAX_UPDATE_MESSAGE = 2000;
+export const UPDATES_PER_HOUR = 60;
+
 export class ValidationError extends Error {}
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -50,6 +61,37 @@ export function validateRequest(input) {
     due_date: dueRaw || null,
     assignee_trello_id: assignee || null,
   };
+}
+
+/** בודק עדכון טיפול: לפחות סטטוס או הודעה; קישור https אופציונלי. */
+export function validateUpdate(input) {
+  if (!input || typeof input !== "object") throw new ValidationError("בקשה לא תקינה");
+  const id = Number(input.id);
+  if (!Number.isInteger(id) || id <= 0) throw new ValidationError("מזהה לא תקין");
+  const status = input.status == null || input.status === "" ? null : String(input.status);
+  const message = String(input.message ?? "").trim();
+  const linkRaw = String(input.link ?? "").trim();
+  if (status !== null && !Object.hasOwn(WORK_STATUSES, status)) throw new ValidationError("סטטוס לא תקין");
+  if (message.length > MAX_UPDATE_MESSAGE) throw new ValidationError(`ההודעה ארוכה מ-${MAX_UPDATE_MESSAGE} תווים`);
+  let link = null;
+  if (linkRaw) {
+    let u;
+    try { u = new URL(linkRaw); } catch { throw new ValidationError("הקישור לא תקין"); }
+    if (u.protocol !== "https:" || u.username || u.password || linkRaw.length > 500) {
+      throw new ValidationError("הקישור חייב להיות כתובת https תקינה");
+    }
+    link = u.href;
+  }
+  if (status === null && !message && !link) throw new ValidationError("יש לבחור סטטוס או לכתוב הודעה");
+  return { id, status, message, link };
+}
+
+/** טקסט התגובה שנשלחת לכרטיס ב-Trello. */
+export function buildComment(update, authorName) {
+  const parts = [`**${authorName}**${update.status ? ` · ${WORK_STATUSES[update.status]}` : ""}`];
+  if (update.message) parts.push(update.message);
+  if (update.link) parts.push(update.link);
+  return parts.join("\n\n");
 }
 
 /** שם קובץ בטוח: בלי נתיב ובלי תווי בקרה, באורך סביר. */
