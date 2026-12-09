@@ -35,6 +35,8 @@ function showTab(name, focus = false) {
   }
   $("#subtitle").textContent = HEADERS[name].subtitle;
   $("#privacy").textContent = HEADERS[name].privacy;
+  // במסך הדרישות העמוד מתרחב כדי שכל עמודות הלוג יופיעו בלי גלילה
+  $("#main").classList.toggle("wide", name === "requests");
   history.replaceState(null, "", `#${name}`);
   setStatus([]);
   if (name === "requests") showRequests();

@@ -319,8 +319,8 @@ async function loadLog() {
         toggle.setAttribute("aria-expanded", "false");
         toggle.setAttribute("aria-label", `היסטוריית עדכונים של ${r.title}`);
         toggle.addEventListener("click", () => toggleDetails(tr, r, work, toggle));
-        // כפתור ההיסטוריה בתוך תא הכותרת, כדי שיהיה גלוי גם במסכים צרים (העמודה האחרונה בטבלה נחתכת)
-        title.append(document.createElement("br"), toggle);
+        const more = document.createElement("td");
+        more.append(toggle);
 
         tr.append(
           cell(fmtDate.format(new Date(r.created_at))),
@@ -331,6 +331,7 @@ async function loadLog() {
           cell(r.assignee_name || "—"),
           work,
           st,
+          more,
         );
         return tr;
       }),
@@ -457,7 +458,7 @@ function toggleDetails(tr, r, workCell, toggle) {
   const row = document.createElement("tr");
   row.className = "details";
   const td = document.createElement("td");
-  td.colSpan = 8;
+  td.colSpan = 9;
   const h = document.createElement("h3");
   h.textContent = `עדכונים: ${r.title}`;
   const list = document.createElement("ul");
