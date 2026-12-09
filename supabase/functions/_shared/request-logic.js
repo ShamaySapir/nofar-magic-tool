@@ -14,7 +14,7 @@ export const RATE_LIMIT_PER_HOUR = 20;
 export const MAX_FILES = 5;
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_LINKS = 3;
-export const ALLOWED_EXTENSIONS = ["xlsx", "csv", "pdf", "png", "jpg", "jpeg", "gif", "webp", "heic"];
+export const ALLOWED_EXTENSIONS = ["xlsx", "csv", "docx", "doc", "pdf", "png", "jpg", "jpeg", "gif", "webp", "heic"];
 export const ALLOWED_LINK_HOSTS = ["docs.google.com", "drive.google.com"];
 
 export class ValidationError extends Error {}

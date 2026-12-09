@@ -77,6 +77,9 @@ const MB = 1024 * 1024;
 
 t("files: allowed types and sizes", () => {
   assert.deepEqual(validateFiles([{ name: "דוח.XLSX", size: 5 * MB }, { name: "a.png", size: 1 }]), ["דוח.XLSX", "a.png"]);
+  assert.deepEqual(validateFiles([{ name: "מסמך.docx", size: 1 }, { name: "old.DOC", size: 1 }]), ["מסמך.docx", "old.DOC"]);
+  badWith(() => validateFiles([{ name: "a.pptx", size: 1 }]), /לא נתמך/);
+  badWith(() => validateFiles([{ name: "a.txt", size: 1 }]), /לא נתמך/);
   assert.deepEqual(validateFiles(undefined), []);
   badWith(() => validateFiles([{ name: "a.exe", size: 10 }]), /לא נתמך/);
   badWith(() => validateFiles([{ name: "noext", size: 10 }]), /לא נתמך/);
