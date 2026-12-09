@@ -81,7 +81,7 @@ function trelloAuth() {
   return `key=${encodeURIComponent(env("TRELLO_KEY"))}&token=${encodeURIComponent(env("TRELLO_TOKEN"))}`;
 }
 
-async function boardMembers(): Promise<{ id: string; name: string }[]> {
+async function boardMembers(): Promise<{ id: string; name: string; username: string }[]> {
   const res = await fetch(
     `${TRELLO}/boards/${encodeURIComponent(env("TRELLO_BOARD_ID"))}/members?fields=fullName,username&${trelloAuth()}`,
   );
@@ -91,7 +91,7 @@ async function boardMembers(): Promise<{ id: string; name: string }[]> {
   }
   const members = await res.json();
   return members
-    .map((m: Row) => ({ id: m.id, name: m.fullName || m.username }))
+    .map((m: Row) => ({ id: m.id, name: m.fullName || m.username, username: String(m.username ?? "") }))
     .sort((a: Row, b: Row) => a.name.localeCompare(b.name, "he"));
 }
 
@@ -178,6 +178,11 @@ async function sendToTrello(row: Row, files: { file: File; name: string }[] = []
   return updated;
 }
 
+// שם המשתמש ב-Trello של חשבון ברירת המחדל (באותיות קטנות)
+function defaultAssigneeName(): string {
+  return (env("TRELLO_DEFAULT_ASSIGNEE", false) || "tzhalcity").trim().toLowerCase();
+}
+
 // ── פעולות ────────────────────────────────────────────────────────────────
 async function create(user: { id: string; name: string }, body: Row, files: File[] = []) {
   const input = validateRequest(body);
@@ -190,11 +195,28 @@ async function create(user: { id: string; name: string }, body: Row, files: File
   );
   if (recent.length >= RATE_LIMIT_PER_HOUR) throw new HttpError(429, "נשלחו יותר מדי דרישות בשעה האחרונה, נסי שוב מאוחר יותר");
 
+  // מבצע/ת: מי שנבחר/ה בטופס, ואם לא נבחר/ה אף אחד/ת, חשבון ברירת המחדל של הצוות
+  // (TRELLO_DEFAULT_ASSIGNEE, שם משתמש ב-Trello; ברירת מחדל tzhalcity). אם החשבון לא נמצא בלוח,
+  // הדרישה נשלחת בלי מבצע/ת ולא נכשלת.
   let assignee_name = null;
+  const members = input.assignee_trello_id ? await boardMembers() : null;
   if (input.assignee_trello_id) {
-    const m = (await boardMembers()).find((x) => x.id === input.assignee_trello_id);
+    const m = members!.find((x) => x.id === input.assignee_trello_id);
     if (!m) throw new ValidationError("המבצע/ת שנבחר/ה אינו/ה חבר/ה בלוח");
     assignee_name = m.name;
+  } else {
+    const wanted = defaultAssigneeName();
+    try {
+      const d = (await boardMembers()).find((x) => x.username.toLowerCase() === wanted);
+      if (d) {
+        input.assignee_trello_id = d.id;
+        assignee_name = `${d.name} (ברירת מחדל)`;
+      } else {
+        console.error("default assignee not on board", wanted);
+      }
+    } catch (e) {
+      console.error("default assignee lookup failed", e);
+    }
   }
 
   const [row] = await db("requests", {
@@ -238,7 +260,10 @@ Deno.serve(async (req) => {
     const url = new URL(req.url);
 
     if (req.method === "GET" && url.searchParams.get("action") === "members") {
-      return json(200, { members: await boardMembers() });
+      // חשבון ברירת המחדל מייצג "ללא מבצע/ת", ולכן לא מוצע לבחירה
+      const wanted = defaultAssigneeName();
+      const members = (await boardMembers()).filter((m) => m.username.toLowerCase() !== wanted);
+      return json(200, { members: members.map(({ id, name }) => ({ id, name })) });
     }
     if (req.method === "POST") {
       let body: Row | null = null;

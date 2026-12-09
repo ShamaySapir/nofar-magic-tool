@@ -149,12 +149,12 @@ async function loadMembers() {
   try {
     const { members } = await authed(`${FN_URL}?action=members`);
     sel.replaceChildren(
-      new Option("— ללא —", ""),
+      new Option("— ברירת מחדל —", ""),
       ...members.map((m) => new Option(m.name, m.id)),
     );
     membersLoaded = true;
   } catch (e) {
-    sel.replaceChildren(new Option("— ללא —", ""));
+    sel.replaceChildren(new Option("— ברירת מחדל —", ""));
     console.warn("members", e);
   }
 }
