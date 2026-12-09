@@ -120,3 +120,18 @@ h1 { font-size: 1.7rem; }
 .pr-high { font-weight: 600; }
 .st-failed { color: var(--danger); }
 .st-sent { color: var(--ok); }
+
+/* סטטוס טיפול והיסטוריית עדכונים */
+.ws-new { color: var(--muted); }
+.ws-in_progress { color: #1d5fa8; }
+.ws-blocked { color: var(--danger); }
+.ws-waiting { color: #9a6700; }
+.ws-done { color: var(--ok); }
+#req-log .details h3 { margin: 0 0 8px; font-size: 1rem; }
+.updates { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 10px; }
+.update { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.update-head { font-size: .88rem; color: var(--muted); }
+.update-msg { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.update a { overflow-wrap: anywhere; }
+.chip { font-weight: 600; }
+.update-form { margin: 0; max-width: 560px; }

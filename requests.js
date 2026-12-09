@@ -2,7 +2,7 @@
 // אין כאן שום מפתח סודי — המפתחות של Trello יושבים רק ב-Edge Function.
 
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
-import { validateFiles, validateLinks, ValidationError } from "./supabase/functions/_shared/request-logic.js";
+import { validateFiles, validateLinks, validateUpdate, WORK_STATUSES, ValidationError } from "./supabase/functions/_shared/request-logic.js";
 
 const $ = (s) => document.querySelector(s);
 const SESSION_KEY = "nmt-session";
@@ -10,6 +10,7 @@ const FN_URL = `${SUPABASE_URL}/functions/v1/requests`;
 const configured = !SUPABASE_URL.includes("YOUR-PROJECT") && !SUPABASE_ANON_KEY.startsWith("YOUR-");
 
 const PRIORITY = { low: "נמוכה", normal: "רגילה", high: "גבוהה", urgent: "דחוף" };
+let canUpdate = false;
 const STATUS = { sent: "✅ נשלח", failed: "⚠️ נכשל", pending: "⏳ בשליחה" };
 
 // ── הודעות ────────────────────────────────────────────────────────────────
@@ -108,6 +109,7 @@ function logout(callServer = true) {
   session = null;
   saveSession(null);
   membersLoaded = false;
+  canUpdate = false;
   render();
 }
 
@@ -156,6 +158,15 @@ async function loadMembers() {
   } catch (e) {
     sel.replaceChildren(new Option("— ללא —", ""));
     console.warn("members", e);
+  }
+}
+
+async function loadMe() {
+  try {
+    canUpdate = !!(await authed(`${FN_URL}?action=me`)).can_update;
+  } catch (e) {
+    canUpdate = false;
+    console.warn("me", e);
   }
 }
 
@@ -239,7 +250,7 @@ async function loadLog() {
   const empty = $("#req-log-empty");
   try {
     const rows = await authed(
-      `${SUPABASE_URL}/rest/v1/requests?select=id,created_at,requester_name,title,priority,due_date,assignee_name,status,trello_card_url,error,attachment_names,links&order=created_at.desc&limit=200`,
+      `${SUPABASE_URL}/rest/v1/requests?select=id,created_at,requester_name,title,priority,due_date,assignee_name,status,trello_card_url,error,attachment_names,links,work_status&order=created_at.desc&limit=200`,
     );
     tbody.replaceChildren(
       ...rows.map((r) => {
@@ -274,6 +285,17 @@ async function loadLog() {
           st.append(" ", b);
         }
 
+        const work = cell(WORK_STATUSES[r.work_status] ?? r.work_status, `ws-${r.work_status}`);
+        const toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.className = "link";
+        toggle.textContent = "היסטוריה ▾";
+        toggle.setAttribute("aria-expanded", "false");
+        toggle.setAttribute("aria-label", `היסטוריית עדכונים של ${r.title}`);
+        toggle.addEventListener("click", () => toggleDetails(tr, r, work, toggle));
+        const more = document.createElement("td");
+        more.append(toggle);
+
         tr.append(
           cell(fmtDate.format(new Date(r.created_at))),
           title,
@@ -281,7 +303,9 @@ async function loadLog() {
           cell(PRIORITY[r.priority] ?? r.priority, `pr-${r.priority}`),
           cell(r.due_date ? fmtDay.format(new Date(`${r.due_date}T12:00:00`)) : "—"),
           cell(r.assignee_name || "—"),
+          work,
           st,
+          more,
         );
         return tr;
       }),
@@ -292,6 +316,135 @@ async function loadLog() {
     empty.hidden = false;
     empty.textContent = err.message;
   }
+}
+
+// ── היסטוריית עדכונים וסטטוס טיפול ───────────────────────────────────────
+function updateItem(u) {
+  const li = document.createElement("li");
+  li.className = "update";
+  const head = document.createElement("div");
+  head.className = "update-head";
+  const who = document.createElement("strong");
+  who.textContent = u.author_name;
+  head.append(who, ` · ${fmtDate.format(new Date(u.created_at))}`);
+  if (u.status) {
+    const chip = document.createElement("span");
+    chip.className = `chip ws-${u.status}`;
+    chip.textContent = WORK_STATUSES[u.status];
+    head.append(" ", chip);
+  }
+  li.append(head);
+  if (u.message) {
+    const p = document.createElement("p");
+    p.className = "update-msg";
+    p.textContent = u.message;
+    li.append(p);
+  }
+  if (u.link) {
+    const a = document.createElement("a");
+    a.href = u.link;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.dir = "ltr";
+    a.textContent = u.link;
+    li.append(a);
+  }
+  return li;
+}
+
+async function loadHistory(id, list, empty) {
+  try {
+    const rows = await authed(
+      `${SUPABASE_URL}/rest/v1/request_updates?select=id,created_at,author_name,status,message,link&request_id=eq.${id}&order=created_at.asc`,
+    );
+    list.replaceChildren(...rows.map(updateItem));
+    empty.hidden = rows.length > 0;
+    empty.textContent = "עוד אין עדכונים.";
+  } catch (err) {
+    empty.hidden = false;
+    empty.textContent = err.message;
+  }
+}
+
+function updateForm(r, workCell, list, empty) {
+  const form = document.createElement("form");
+  form.className = "form update-form";
+  form.noValidate = true;
+  const sel = document.createElement("select");
+  sel.setAttribute("aria-label", "סטטוס חדש");
+  sel.append(new Option("— ללא שינוי סטטוס —", ""));
+  for (const [k, v] of Object.entries(WORK_STATUSES)) sel.append(new Option(v, k));
+  const msg = document.createElement("textarea");
+  msg.rows = 3;
+  msg.maxLength = 2000;
+  msg.placeholder = "עדכון, תשובה, שאלה…";
+  msg.setAttribute("aria-label", "הודעה");
+  const link = document.createElement("input");
+  link.type = "url";
+  link.dir = "ltr";
+  link.placeholder = "קישור (אופציונלי) https://…";
+  link.setAttribute("aria-label", "קישור");
+  const btn = document.createElement("button");
+  btn.type = "submit";
+  btn.className = "btn";
+  btn.textContent = "שמרי עדכון ▸";
+  form.append(sel, msg, link, btn);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    let input;
+    try {
+      input = validateUpdate({ id: r.id, status: sel.value, message: msg.value, link: link.value });
+    } catch (err) {
+      if (!(err instanceof ValidationError)) throw err;
+      say("error", err.message);
+      return;
+    }
+    btn.disabled = true;
+    try {
+      const res = await authed(FN_URL, { method: "POST", body: JSON.stringify({ action: "update", ...input }) });
+      say(res.trello_synced ? "ok" : "warn",
+        res.trello_synced ? "העדכון נשמר ונוסף כתגובה בכרטיס ✓" : "העדכון נשמר, אבל לא נוסף כתגובה בכרטיס ב-Trello.");
+      if (input.status) {
+        r.work_status = input.status;
+        workCell.textContent = WORK_STATUSES[input.status];
+        workCell.className = `ws-${input.status}`;
+      }
+      form.reset();
+      await loadHistory(r.id, list, empty);
+    } catch (err) {
+      say("error", err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  return form;
+}
+
+function toggleDetails(tr, r, workCell, toggle) {
+  if (tr.nextElementSibling?.classList.contains("details")) {
+    tr.nextElementSibling.remove();
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.textContent = "היסטוריה ▾";
+    return;
+  }
+  const row = document.createElement("tr");
+  row.className = "details";
+  const td = document.createElement("td");
+  td.colSpan = 9;
+  const h = document.createElement("h3");
+  h.textContent = `עדכונים: ${r.title}`;
+  const list = document.createElement("ul");
+  list.className = "updates";
+  const empty = document.createElement("p");
+  empty.className = "hint";
+  empty.textContent = "עוד אין עדכונים.";
+  td.append(h, list, empty);
+  if (canUpdate) td.append(updateForm(r, workCell, list, empty));
+  row.append(td);
+  tr.after(row);
+  toggle.setAttribute("aria-expanded", "true");
+  toggle.textContent = "סגירה ▴";
+  loadHistory(r.id, list, empty);
 }
 
 // ── כניסה למסך ────────────────────────────────────────────────────────────
@@ -312,6 +465,6 @@ export function showRequests() {
   if (pendingError) { say("error", pendingError); pendingError = ""; }
   if (configured && session) {
     loadMembers();
-    loadLog();
+    loadMe().then(loadLog);
   }
 }

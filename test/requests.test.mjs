@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  validateUpdate, buildComment, WORK_STATUSES,
   validateFiles, validateLinks, safeFileName, linkLabel, MAX_FILE_BYTES,
   validateRequest, buildCard, corsHeaders, shortError, formatDate, ValidationError, MAX_TITLE,
 } from "../supabase/functions/_shared/request-logic.js";
@@ -108,4 +109,26 @@ t("links: only https Google links, deduped and capped", () => {
   assert.equal(linkLabel(sheet), "Google Sheets");
   assert.equal(linkLabel("https://drive.google.com/file/d/1"), "Google Drive");
 });
+
+
+t("update: needs a status, message or link; validates each", () => {
+  assert.deepEqual(validateUpdate({ id: "5", status: "blocked", message: " חסום " }), { id: 5, status: "blocked", message: "חסום", link: null });
+  assert.equal(validateUpdate({ id: 1, message: "תשובה", link: "https://example.com/a" }).link, "https://example.com/a");
+  assert.equal(validateUpdate({ id: 1, status: "" , message: "x" }).status, null);
+  badWith(() => validateUpdate({ id: 1 }), /סטטוס או/);
+  badWith(() => validateUpdate({ id: 0, message: "x" }), /מזהה/);
+  badWith(() => validateUpdate({ id: 1, status: "bogus" }), /סטטוס לא/);
+  badWith(() => validateUpdate({ id: 1, message: "x".repeat(2001) }), /ארוכה/);
+  badWith(() => validateUpdate({ id: 1, message: "x", link: "http://a.com" }), /https/);
+  badWith(() => validateUpdate({ id: 1, message: "x", link: "javascript:alert(1)" }), /https/);
+  badWith(() => validateUpdate({ id: 1, message: "x", link: "nope" }), /קישור/);
+  assert.deepEqual(Object.keys(WORK_STATUSES), ["new", "in_progress", "blocked", "waiting", "done"]);
+});
+
+t("update: Trello comment text", () => {
+  assert.equal(buildComment({ status: "done", message: "סיימתי", link: "https://x.io/r" }, "דנה"),
+    "**דנה** · הושלם\n\nסיימתי\n\nhttps://x.io/r");
+  assert.equal(buildComment({ status: null, message: "שאלה", link: null }, "דנה"), "**דנה**\n\nשאלה");
+});
+
 console.log(`\n${n} tests passed`);

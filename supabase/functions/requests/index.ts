@@ -4,20 +4,25 @@
 // POST {action:"create", ...}     → שמירה בלוג ופתיחת כרטיס (JSON, או multipart עם קבצים:
 //                                   שדה data = ה-JSON, ושדות files = הקבצים)
 // POST {action:"retry", id}       → ניסיון חוזר לדרישה שנכשלה
+// GET  ?action=me                 → הרשאות המשתמשת (can_update)
+// POST {action:"update", id, status?, message?, link?} → עדכון טיפול (רק can_update)
 //
 // המפתחות של Trello נשמרים רק כ-Secrets של Supabase ולא מגיעים לדפדפן.
 
 import {
   buildCard,
+  buildComment,
   corsHeaders,
   linkLabel,
   MAX_FILE_BYTES,
   MAX_FILES,
   RATE_LIMIT_PER_HOUR,
   shortError,
+  UPDATES_PER_HOUR,
   validateFiles,
   validateLinks,
   validateRequest,
+  validateUpdate,
   ValidationError,
 } from "../_shared/request-logic.js";
 
@@ -70,10 +75,15 @@ async function authenticate(req: Request) {
   const user = await res.json();
   const email = String(user.email ?? "").toLowerCase();
   const rows = await db(
-    `team_members?select=display_name&active=is.true&email=eq.${encodeURIComponent(email)}`,
+    `team_members?select=display_name,can_update&active=is.true&email=eq.${encodeURIComponent(email)}`,
   );
   if (!rows?.length) throw new HttpError(403, "אין לך הרשאה לשלוח דרישות");
-  return { id: user.id as string, email, name: rows[0].display_name as string };
+  return {
+    id: user.id as string,
+    email,
+    name: rows[0].display_name as string,
+    canUpdate: rows[0].can_update === true,
+  };
 }
 
 // ── Trello ────────────────────────────────────────────────────────────────
@@ -211,6 +221,56 @@ async function create(user: { id: string; name: string }, body: Row, files: File
   return await sendToTrello(row, files.map((file, i) => ({ file, name: names[i] })));
 }
 
+// עדכון טיפול: שומר בהיסטוריה, מעדכן את הסטטוס הנוכחי ומוסיף תגובה בכרטיס ב-Trello
+async function addUpdate(user: { id: string; name: string; canUpdate: boolean }, body: Row) {
+  if (!user.canUpdate) throw new HttpError(403, "אין לך הרשאה לעדכן סטטוס");
+  const input = validateUpdate(body);
+
+  const since = new Date(Date.now() - 3600_000).toISOString();
+  const recent = await db(
+    `request_updates?select=id&created_by=eq.${user.id}&created_at=gte.${encodeURIComponent(since)}&limit=${UPDATES_PER_HOUR + 1}`,
+  );
+  if (recent.length >= UPDATES_PER_HOUR) throw new HttpError(429, "בוצעו יותר מדי עדכונים בשעה האחרונה");
+
+  const [req] = await db(`requests?id=eq.${input.id}&select=id,trello_card_id`);
+  if (!req) throw new HttpError(404, "הדרישה לא נמצאה");
+
+  const [update] = await db("request_updates", {
+    method: "POST",
+    body: JSON.stringify({
+      request_id: input.id,
+      created_by: user.id,
+      author_name: user.name,
+      status: input.status,
+      message: input.message,
+      link: input.link,
+    }),
+  });
+  let request = req;
+  if (input.status) {
+    [request] = await db(`requests?id=eq.${input.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ work_status: input.status, updated_at: new Date().toISOString() }),
+    });
+  }
+  // תגובה בכרטיס: מאמץ סביר, כישלון לא מבטל את העדכון
+  let trello_synced = false;
+  if (req.trello_card_id) {
+    try {
+      const res = await fetch(`${TRELLO}/cards/${req.trello_card_id}/actions/comments?${trelloAuth()}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: buildComment(input, user.name) }),
+      });
+      trello_synced = res.ok;
+      if (!res.ok) console.error("trello comment", res.status, (await res.text()).slice(0, 200));
+    } catch (e) {
+      console.error("trello comment", e);
+    }
+  }
+  return { request, update, trello_synced };
+}
+
 async function retry(body: Row) {
   const id = Number(body?.id);
   if (!Number.isInteger(id) || id <= 0) throw new ValidationError("מזהה לא תקין");
@@ -237,6 +297,9 @@ Deno.serve(async (req) => {
     const user = await authenticate(req);
     const url = new URL(req.url);
 
+    if (req.method === "GET" && url.searchParams.get("action") === "me") {
+      return json(200, { can_update: user.canUpdate, name: user.name });
+    }
     if (req.method === "GET" && url.searchParams.get("action") === "members") {
       return json(200, { members: await boardMembers() });
     }
@@ -254,6 +317,7 @@ Deno.serve(async (req) => {
         body = await req.json().catch(() => null);
       }
       if (body?.action === "create") return json(200, { request: await create(user, body, files) });
+      if (body?.action === "update") return json(200, await addUpdate(user, body));
       if (body?.action === "retry") return json(200, { request: await retry(body) });
     }
     return json(400, { error: "פעולה לא מוכרת" });
