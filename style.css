@@ -135,3 +135,5 @@ h1 { font-size: 1.7rem; }
 .update a { overflow-wrap: anywhere; }
 .chip { font-weight: 600; }
 .update-form { margin: 0; max-width: 560px; }
+.new-badge { color: var(--danger); font-weight: 600; white-space: nowrap; }
+.inline { display: inline-flex; gap: 6px; align-items: center; margin-inline-end: 12px; font-size: .9rem; }

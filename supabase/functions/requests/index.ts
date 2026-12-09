@@ -246,13 +246,16 @@ async function addUpdate(user: { id: string; name: string; canUpdate: boolean },
       link: input.link,
     }),
   });
-  let request = req;
-  if (input.status) {
-    [request] = await db(`requests?id=eq.${input.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ work_status: input.status, updated_at: new Date().toISOString() }),
-    });
-  }
+  // last_update_at: לסימון "עדכון חדש" באתר; עובדת גם לעדכון בלי שינוי סטטוס
+  const now = new Date().toISOString();
+  const [request] = await db(`requests?id=eq.${input.id}`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      ...(input.status ? { work_status: input.status } : {}),
+      last_update_at: update.created_at ?? now,
+      updated_at: now,
+    }),
+  });
   // תגובה בכרטיס: מאמץ סביר, כישלון לא מבטל את העדכון
   let trello_synced = false;
   if (req.trello_card_id) {

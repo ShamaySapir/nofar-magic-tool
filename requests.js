@@ -11,6 +11,22 @@ const configured = !SUPABASE_URL.includes("YOUR-PROJECT") && !SUPABASE_ANON_KEY.
 
 const PRIORITY = { low: "נמוכה", normal: "רגילה", high: "גבוהה", urgent: "דחוף" };
 let canUpdate = false;
+let logRows = [];
+
+// "נראה לאחרונה" לכל דרישה, נשמר בדפדפן הזה בלבד (לכל משתמשת בנפרד)
+const seenKey = () => `nmt-seen-${jwtEmail(session?.access_token ?? "")}`;
+function loadSeen() {
+  try { return JSON.parse(storage()?.getItem(seenKey()) ?? "{}"); } catch { return {}; }
+}
+function markSeen(id, at) {
+  if (!at) return;
+  try {
+    const seen = loadSeen();
+    seen[id] = at;
+    storage()?.setItem(seenKey(), JSON.stringify(seen));
+  } catch { /* ignore */ }
+}
+const hasNew = (r, seen) => !!r.last_update_at && !(seen[r.id] && Date.parse(seen[r.id]) >= Date.parse(r.last_update_at));
 const STATUS = { sent: "✅ נשלח", failed: "⚠️ נכשל", pending: "⏳ בשליחה" };
 
 // ── הודעות ────────────────────────────────────────────────────────────────
@@ -250,10 +266,14 @@ async function loadLog() {
   const empty = $("#req-log-empty");
   try {
     const rows = await authed(
-      `${SUPABASE_URL}/rest/v1/requests?select=id,created_at,requester_name,title,priority,due_date,assignee_name,status,trello_card_url,error,attachment_names,links,work_status&order=created_at.desc&limit=200`,
+      `${SUPABASE_URL}/rest/v1/requests?select=id,created_at,requester_name,title,priority,due_date,assignee_name,status,trello_card_url,error,attachment_names,links,work_status,last_update_at&order=created_at.desc&limit=200`,
     );
+    logRows = rows;
+    const seen = loadSeen();
+    const onlyNew = $("#req-only-new").checked;
+    const shown = onlyNew ? rows.filter((r) => hasNew(r, seen)) : rows;
     tbody.replaceChildren(
-      ...rows.map((r) => {
+      ...shown.map((r) => {
         const tr = document.createElement("tr");
         const title = document.createElement("td");
         if (r.trello_card_url) {
@@ -286,6 +306,12 @@ async function loadLog() {
         }
 
         const work = cell(WORK_STATUSES[r.work_status] ?? r.work_status, `ws-${r.work_status}`);
+        if (hasNew(r, seen)) {
+          const badge = document.createElement("span");
+          badge.className = "new-badge";
+          badge.textContent = " 🔔 עדכון חדש";
+          work.append(badge);
+        }
         const toggle = document.createElement("button");
         toggle.type = "button";
         toggle.className = "link";
@@ -310,8 +336,8 @@ async function loadLog() {
         return tr;
       }),
     );
-    empty.hidden = rows.length > 0;
-    empty.textContent = "עוד אין דרישות.";
+    empty.hidden = shown.length > 0;
+    empty.textContent = onlyNew && rows.length ? "אין דרישות עם עדכון חדש." : "עוד אין דרישות.";
   } catch (err) {
     empty.hidden = false;
     empty.textContent = err.message;
@@ -410,6 +436,8 @@ function updateForm(r, workCell, list, empty) {
         workCell.className = `ws-${input.status}`;
       }
       form.reset();
+      r.last_update_at = res.request?.last_update_at ?? r.last_update_at;
+      markSeen(r.id, r.last_update_at);
       await loadHistory(r.id, list, empty);
     } catch (err) {
       say("error", err.message);
@@ -442,6 +470,8 @@ function toggleDetails(tr, r, workCell, toggle) {
   if (canUpdate) td.append(updateForm(r, workCell, list, empty));
   row.append(td);
   tr.after(row);
+  markSeen(r.id, r.last_update_at);
+  workCell.querySelector(".new-badge")?.remove();
   toggle.setAttribute("aria-expanded", "true");
   toggle.textContent = "סגירה ▴";
   loadHistory(r.id, list, empty);
@@ -456,6 +486,7 @@ export function showRequests() {
     $("#req-form").addEventListener("submit", submit);
     $("#req-logout").addEventListener("click", () => logout());
     $("#req-refresh").addEventListener("click", loadLog);
+    $("#req-only-new").addEventListener("change", loadLog);
     $("#req-description").addEventListener("input", (e) => {
       $("#req-count").textContent = `${e.target.value.length}/5000`;
     });
