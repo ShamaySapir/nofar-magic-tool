@@ -140,3 +140,13 @@ h1 { font-size: 1.7rem; }
 .update-form { margin: 0; max-width: 560px; }
 .new-badge { color: var(--danger); font-weight: 600; white-space: nowrap; }
 .inline { display: inline-flex; gap: 6px; align-items: center; margin-inline-end: 12px; font-size: .9rem; }
+/* רוחבי עמודות הלוג (CSP לא מאפשר style בתוך ה-HTML) */
+#req-log col:nth-child(1) { inline-size: 9%; }
+#req-log col:nth-child(2) { inline-size: 24%; }
+#req-log col:nth-child(3) { inline-size: 8%; }
+#req-log col:nth-child(4) { inline-size: 6%; }
+#req-log col:nth-child(5) { inline-size: 8%; }
+#req-log col:nth-child(6) { inline-size: 11%; }
+#req-log col:nth-child(7) { inline-size: 14%; }
+#req-log col:nth-child(8) { inline-size: 8%; }
+#req-log col:nth-child(9) { inline-size: 12%; }

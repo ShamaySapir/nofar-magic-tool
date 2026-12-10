@@ -77,7 +77,8 @@
 
           <label for="req-files">קבצים מצורפים</label>
           <input type="file" id="req-files" multiple accept=".xlsx,.csv,.docx,.doc,.pdf,.png,.jpg,.jpeg,.gif,.webp,.heic" aria-describedby="req-files-hint">
-          <span class="hint" id="req-files-hint">עד 5 קבצים, עד 10MB לכל אחד: xlsx, csv, Word (docx), pdf ותמונות. הקבצים נשלחים ל-Trello ומצורפים לכרטיס.</span>
+          <span class="hint" id="req-files-hint">עד 5 קבצים, עד 10MB לכל אחד: xlsx, csv, Word (docx), pdf ותמונות. הקבצים נשלחים ל-Trello ומצורפים לכרטיס. כל בחירה מתווספת לרשימה שמתחת, ואפשר להסיר קובץ.</span>
+          <ul class="files" id="req-files-list" aria-label="הקבצים שנבחרו"></ul>
 
           <label for="req-links">קישורים ל-Google Sheets / Docs / Drive</label>
           <textarea id="req-links" rows="2" dir="ltr" placeholder="https://docs.google.com/spreadsheets/…" aria-describedby="req-links-hint"></textarea>
@@ -114,9 +115,7 @@
         </div>
         <div class="table-wrap">
           <table id="req-log">
-            <colgroup>
-              <col style="inline-size:9%"><col style="inline-size:24%"><col style="inline-size:8%"><col style="inline-size:6%"><col style="inline-size:8%"><col style="inline-size:11%"><col style="inline-size:14%"><col style="inline-size:8%"><col style="inline-size:12%">
-            </colgroup>
+            <colgroup><col><col><col><col><col><col><col><col><col></colgroup>
             <thead>
               <tr><th>נשלח</th><th>כותרת</th><th>מבקש/ת</th><th>דחיפות</th><th>יעד</th><th>מבצע/ת</th><th>סטטוס</th><th>שליחה</th><th>עדכונים</th></tr>
             </thead>
