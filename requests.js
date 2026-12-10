@@ -2,7 +2,7 @@
 // אין כאן שום מפתח סודי — המפתחות של Trello יושבים רק ב-Edge Function.
 
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
-import { validateFiles, validateLinks, validateUpdate, WORK_STATUSES, ValidationError } from "./supabase/functions/_shared/request-logic.js";
+import { MAX_FILES, validateFiles, validateLinks, validateUpdate, WORK_STATUSES, ValidationError } from "./supabase/functions/_shared/request-logic.js";
 
 const $ = (s) => document.querySelector(s);
 const SESSION_KEY = "nmt-session";
@@ -186,6 +186,57 @@ async function loadMe() {
   }
 }
 
+// ── קבצים מצורפים: כל בחירה מתווספת לרשימה (הבורר של הדפדפן מחליף את הקודמת) ──────
+let picked = [];
+const sameFile = (a, b) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+const fmtSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
+
+function renderFiles() {
+  const list = $("#req-files-list");
+  list.replaceChildren(
+    ...picked.map((f) => {
+      const li = document.createElement("li");
+      const name = document.createElement("span");
+      name.className = "name";
+      name.textContent = `${f.name} (${fmtSize(f.size)})`;
+      name.title = f.name;
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.textContent = "הסרה ✕";
+      rm.setAttribute("aria-label", `הסרת ${f.name}`);
+      rm.addEventListener("click", () => {
+        picked = picked.filter((x) => x !== f);
+        renderFiles();
+        $("#req-files").focus();
+      });
+      li.append(name, rm);
+      return li;
+    }),
+  );
+}
+
+function addPickedFiles(incoming) {
+  const problems = [];
+  for (const f of incoming) {
+    if (picked.some((p) => sameFile(p, f))) continue; // אותו קובץ שנבחר שוב
+    try {
+      validateFiles([f]); // סוג, גודל וקובץ ריק
+    } catch (err) {
+      if (!(err instanceof ValidationError)) throw err;
+      problems.push(err.message);
+      continue;
+    }
+    if (picked.length >= MAX_FILES) {
+      problems.push(`אפשר לצרף עד ${MAX_FILES} קבצים. "${f.name}" לא נוסף`);
+      continue;
+    }
+    picked.push(f);
+  }
+  renderFiles();
+  if (problems.length) say("error", problems.join(" · "));
+  else say();
+}
+
 // ── שליחת דרישה ───────────────────────────────────────────────────────────
 async function submit(e) {
   e.preventDefault();
@@ -201,7 +252,7 @@ async function submit(e) {
     assignee_trello_id: $("#req-assignee").value || null,
   };
   if (!body.title.trim()) { say("error", "יש למלא כותרת"); $("#req-title").focus(); return; }
-  const files = [...$("#req-files").files];
+  const files = [...picked];
   try {
     validateFiles(files);
     body.links = validateLinks(body.links);
@@ -484,6 +535,14 @@ export function showRequests() {
     initialized = true;
     $("#req-login").addEventListener("submit", sendLink);
     $("#req-form").addEventListener("submit", submit);
+    $("#req-files").addEventListener("change", (e) => {
+      addPickedFiles([...e.target.files]);
+      e.target.value = ""; // מאפשר לבחור שוב את אותו קובץ, והרשימה היא המקור
+    });
+    $("#req-form").addEventListener("reset", () => {
+      picked = [];
+      renderFiles();
+    });
     $("#req-logout").addEventListener("click", () => logout());
     $("#req-refresh").addEventListener("click", loadLog);
     $("#req-only-new").addEventListener("change", loadLog);
