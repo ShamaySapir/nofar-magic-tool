@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {
-  validateUpdate, buildComment, WORK_STATUSES,
+  validateAssign, validateUpdate, buildComment, WORK_STATUSES,
   validateFiles, validateLinks, safeFileName, linkLabel, MAX_FILE_BYTES,
   validateRequest, buildCard, corsHeaders, shortError, formatDate, ValidationError, MAX_TITLE,
 } from "../supabase/functions/_shared/request-logic.js";
@@ -129,6 +129,15 @@ t("update: Trello comment text", () => {
   assert.equal(buildComment({ status: "done", message: "סיימתי", link: "https://x.io/r" }, "דנה"),
     "**דנה** · הושלם\n\nסיימתי\n\nhttps://x.io/r");
   assert.equal(buildComment({ status: null, message: "שאלה", link: null }, "דנה"), "**דנה**\n\nשאלה");
+});
+
+t("assign: validation", () => {
+  assert.deepEqual(validateAssign({ id: "5", assignee_trello_id: "a".repeat(24) }), { id: 5, assignee_trello_id: "a".repeat(24) });
+  assert.deepEqual(validateAssign({ id: 5, assignee_trello_id: "" }), { id: 5, assignee_trello_id: null });
+  assert.deepEqual(validateAssign({ id: 5 }), { id: 5, assignee_trello_id: null });
+  badWith(() => validateAssign({ id: 0, assignee_trello_id: "" }), /מזהה/);
+  badWith(() => validateAssign({ id: 5, assignee_trello_id: "xyz" }), /מבצע/);
+  badWith(() => validateAssign(null), /בקשה/);
 });
 
 console.log(`\n${n} tests passed`);
