@@ -69,13 +69,15 @@ h1 { font-size: 1.7rem; }
 .drop-title { font-weight: 600; }
 .hint { color: var(--muted); font-size: .88rem; }
 
-.files { list-style: none; padding: 0; margin-block: 12px; display: grid; gap: 6px; }
+.files { list-style: none; padding: 0; margin-block: 12px; display: grid; gap: 6px; min-inline-size: 0; }
 .files:empty { display: none; }
 .files li {
   display: flex; justify-content: space-between; gap: 8px; align-items: center;
   padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: .92rem;
+  min-inline-size: 0;
 }
-.files .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files .name { min-inline-size: 0; overflow-wrap: anywhere; white-space: normal; }
+.files button { flex: none; }
 .files button { font: inherit; background: none; border: 0; color: var(--danger); cursor: pointer; padding: 2px 6px; }
 
 .btn {
