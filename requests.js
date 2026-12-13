@@ -375,6 +375,23 @@ function buildRow(r, seen) {
   return tr;
 }
 
+// שורת סיכום קטנה: כמה דרישות בכל סטטוס (כולן, גם שהושלמו; לא מושפעת מהסינון)
+function renderSummary(rows) {
+  const ul = $("#req-summary");
+  const count = (k) => rows.filter((r) => r.work_status === k).length;
+  ul.replaceChildren(
+    ...Object.entries(WORK_STATUSES).map(([k, label]) => {
+      const li = document.createElement("li");
+      li.className = `sum-badge ws-${k}`;
+      const n = document.createElement("strong");
+      n.textContent = String(count(k));
+      li.append(`${label} `, n);
+      return li;
+    }),
+  );
+  ul.hidden = rows.length === 0;
+}
+
 async function loadLog() {
   const tbody = $("#req-log tbody");
   const doneBody = $("#req-log-done tbody");
@@ -384,6 +401,7 @@ async function loadLog() {
       `${SUPABASE_URL}/rest/v1/requests?select=id,created_at,requester_name,title,priority,due_date,assignee_trello_id,assignee_name,status,trello_card_url,error,attachment_names,links,work_status,last_update_at&order=created_at.desc&limit=200`,
     );
     logRows = rows;
+    renderSummary(rows);
     const seen = loadSeen();
     const onlyNew = $("#req-only-new").checked;
     const shown = onlyNew ? rows.filter((r) => hasNew(r, seen)) : rows;
