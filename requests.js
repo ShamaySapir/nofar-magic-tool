@@ -312,8 +312,72 @@ function cell(text, cls) {
   return td;
 }
 
+function buildRow(r, seen) {
+  const tr = document.createElement("tr");
+  const title = document.createElement("td");
+  if (r.trello_card_url) {
+    const a = document.createElement("a");
+    a.href = r.trello_card_url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.textContent = r.title;
+    title.append(a);
+  } else title.textContent = r.title;
+  const att = (r.attachment_names?.length ?? 0) + (r.links?.length ?? 0);
+  if (att) {
+    const clip = document.createElement("span");
+    clip.textContent = ` 📎${att}`;
+    clip.title = [...(r.attachment_names ?? []), ...(r.links ?? [])].join("\n");
+    title.append(clip);
+  }
+
+  const partial = r.status === "sent" && r.error;
+  const st = cell(partial ? "⚠️ נשלח, ללא חלק מהקבצים" : STATUS[r.status] ?? r.status, `st-${r.status}`);
+  if (r.error) st.title = r.error;
+  if (r.status !== "sent") {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "link";
+    b.textContent = "נסי שוב";
+    b.setAttribute("aria-label", `שליחה חוזרת של ${r.title}`);
+    b.addEventListener("click", () => retry(r.id, b));
+    st.append(" ", b);
+  }
+
+  const work = cell(WORK_STATUSES[r.work_status] ?? r.work_status, `ws-${r.work_status}`);
+  if (hasNew(r, seen)) {
+    const badge = document.createElement("span");
+    badge.className = "new-badge";
+    badge.textContent = " 🔔 עדכון חדש";
+    work.append(badge);
+  }
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "link";
+  toggle.textContent = "היסטוריה ▾";
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.setAttribute("aria-label", `היסטוריית עדכונים של ${r.title}`);
+  toggle.addEventListener("click", () => toggleDetails(tr, r, work, toggle));
+  const more = document.createElement("td");
+  more.append(toggle);
+
+  tr.append(
+    cell(fmtDate.format(new Date(r.created_at))),
+    title,
+    cell(r.requester_name),
+    cell(PRIORITY[r.priority] ?? r.priority, `pr-${r.priority}`),
+    cell(r.due_date ? fmtDay.format(new Date(`${r.due_date}T12:00:00`)) : "—"),
+    cell(r.assignee_name || "—"),
+    work,
+    st,
+    more,
+  );
+  return tr;
+}
+
 async function loadLog() {
   const tbody = $("#req-log tbody");
+  const doneBody = $("#req-log-done tbody");
   const empty = $("#req-log-empty");
   try {
     const rows = await authed(
@@ -323,72 +387,15 @@ async function loadLog() {
     const seen = loadSeen();
     const onlyNew = $("#req-only-new").checked;
     const shown = onlyNew ? rows.filter((r) => hasNew(r, seen)) : rows;
-    tbody.replaceChildren(
-      ...shown.map((r) => {
-        const tr = document.createElement("tr");
-        const title = document.createElement("td");
-        if (r.trello_card_url) {
-          const a = document.createElement("a");
-          a.href = r.trello_card_url;
-          a.target = "_blank";
-          a.rel = "noopener noreferrer";
-          a.textContent = r.title;
-          title.append(a);
-        } else title.textContent = r.title;
-        const att = (r.attachment_names?.length ?? 0) + (r.links?.length ?? 0);
-        if (att) {
-          const clip = document.createElement("span");
-          clip.textContent = ` 📎${att}`;
-          clip.title = [...(r.attachment_names ?? []), ...(r.links ?? [])].join("\n");
-          title.append(clip);
-        }
-
-        const partial = r.status === "sent" && r.error;
-        const st = cell(partial ? "⚠️ נשלח, ללא חלק מהקבצים" : STATUS[r.status] ?? r.status, `st-${r.status}`);
-        if (r.error) st.title = r.error;
-        if (r.status !== "sent") {
-          const b = document.createElement("button");
-          b.type = "button";
-          b.className = "link";
-          b.textContent = "נסי שוב";
-          b.setAttribute("aria-label", `שליחה חוזרת של ${r.title}`);
-          b.addEventListener("click", () => retry(r.id, b));
-          st.append(" ", b);
-        }
-
-        const work = cell(WORK_STATUSES[r.work_status] ?? r.work_status, `ws-${r.work_status}`);
-        if (hasNew(r, seen)) {
-          const badge = document.createElement("span");
-          badge.className = "new-badge";
-          badge.textContent = " 🔔 עדכון חדש";
-          work.append(badge);
-        }
-        const toggle = document.createElement("button");
-        toggle.type = "button";
-        toggle.className = "link";
-        toggle.textContent = "היסטוריה ▾";
-        toggle.setAttribute("aria-expanded", "false");
-        toggle.setAttribute("aria-label", `היסטוריית עדכונים של ${r.title}`);
-        toggle.addEventListener("click", () => toggleDetails(tr, r, work, toggle));
-        const more = document.createElement("td");
-        more.append(toggle);
-
-        tr.append(
-          cell(fmtDate.format(new Date(r.created_at))),
-          title,
-          cell(r.requester_name),
-          cell(PRIORITY[r.priority] ?? r.priority, `pr-${r.priority}`),
-          cell(r.due_date ? fmtDay.format(new Date(`${r.due_date}T12:00:00`)) : "—"),
-          cell(r.assignee_name || "—"),
-          work,
-          st,
-          more,
-        );
-        return tr;
-      }),
-    );
-    empty.hidden = shown.length > 0;
-    empty.textContent = onlyNew && rows.length ? "אין דרישות עם עדכון חדש." : "עוד אין דרישות.";
+    // פתוחות בלוג הראשי; רק "הושלם" עובר ללוג המקופל
+    const open = shown.filter((r) => r.work_status !== "done");
+    const done = shown.filter((r) => r.work_status === "done");
+    tbody.replaceChildren(...open.map((r) => buildRow(r, seen)));
+    doneBody.replaceChildren(...done.map((r) => buildRow(r, seen)));
+    $("#req-done").hidden = done.length === 0;
+    $("#req-done-count").textContent = String(done.length);
+    empty.hidden = open.length > 0;
+    empty.textContent = onlyNew && rows.length ? "אין דרישות עם עדכון חדש." : rows.length ? "אין דרישות פתוחות." : "עוד אין דרישות.";
   } catch (err) {
     empty.hidden = false;
     empty.textContent = err.message;
