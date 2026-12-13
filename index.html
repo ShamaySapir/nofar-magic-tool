@@ -114,7 +114,7 @@
           </span>
         </div>
         <div class="table-wrap">
-          <table id="req-log">
+          <table id="req-log" class="req-log">
             <colgroup><col><col><col><col><col><col><col><col><col></colgroup>
             <thead>
               <tr><th>נשלח</th><th>כותרת</th><th>מבקש/ת</th><th>דחיפות</th><th>יעד</th><th>מבצע/ת</th><th>סטטוס</th><th>שליחה</th><th>עדכונים</th></tr>
@@ -123,6 +123,18 @@
           </table>
         </div>
         <p class="hint" id="req-log-empty" hidden></p>
+        <details id="req-done" class="done-wrap" hidden>
+          <summary>דרישות שהושלמו (<span id="req-done-count">0</span>)</summary>
+          <div class="table-wrap">
+            <table id="req-log-done" class="req-log">
+            <colgroup><col><col><col><col><col><col><col><col><col></colgroup>
+            <thead>
+              <tr><th>נשלח</th><th>כותרת</th><th>מבקש/ת</th><th>דחיפות</th><th>יעד</th><th>מבצע/ת</th><th>סטטוס</th><th>שליחה</th><th>עדכונים</th></tr>
+            </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </details>
       </div>
       <div id="req-status" class="status" role="status" aria-live="polite"></div>
     </section>

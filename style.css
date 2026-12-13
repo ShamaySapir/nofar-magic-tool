@@ -42,7 +42,7 @@ body {
 main { max-inline-size: 680px; margin-inline: auto; padding: 32px 16px 64px; }
 main.wide { max-inline-size: min(1100px, 96vw); }
 /* הטופס נשאר ברוחב נוח לקריאה גם כשהעמוד רחב; הלוג משתמש בכל הרוחב */
-#panel-requests #req-form, #panel-requests #req-login { max-inline-size: 680px; }
+#panel-requests #req-form, #panel-requests .req-login { max-inline-size: 680px; }
 h1 { font-size: 1.7rem; }
 .subtitle { color: var(--muted); margin-block: 4px 12px; }
 .privacy { font-size: .9rem; color: var(--muted); margin-block-end: 20px; }
@@ -115,12 +115,12 @@ h1 { font-size: 1.7rem; }
 .link { font: inherit; background: none; border: 0; padding: 0; color: var(--primary); cursor: pointer; text-decoration: underline; }
 .log-head { display: flex; justify-content: space-between; align-items: baseline; border-block-start: 1px solid var(--border); padding-block-start: 16px; }
 .table-wrap { overflow-x: auto; margin-block-start: 8px; }
-#req-log { border-collapse: collapse; inline-size: 100%; table-layout: fixed; min-inline-size: 800px; font-size: .88rem; }
-#req-log th, #req-log td { text-align: start; padding: 8px 6px; border-block-end: 1px solid var(--border); vertical-align: top; }
-#req-log th { color: var(--muted); font-weight: 600; white-space: nowrap; }
-#req-log td { overflow-wrap: anywhere; }
-#req-log a { color: var(--primary); }
-#req-log tbody:empty { display: none; }
+.req-log { border-collapse: collapse; inline-size: 100%; table-layout: fixed; min-inline-size: 800px; font-size: .88rem; }
+.req-log th, .req-log td { text-align: start; padding: 8px 6px; border-block-end: 1px solid var(--border); vertical-align: top; }
+.req-log th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.req-log td { overflow-wrap: anywhere; }
+.req-log a { color: var(--primary); }
+.req-log tbody:empty { display: none; }
 .pr-urgent { color: var(--danger); font-weight: 600; }
 .pr-high { font-weight: 600; }
 .st-failed { color: var(--danger); }
@@ -132,7 +132,7 @@ h1 { font-size: 1.7rem; }
 .ws-blocked { color: var(--danger); }
 .ws-waiting { color: #9a6700; }
 .ws-done { color: var(--ok); }
-#req-log .details h3 { margin: 0 0 8px; font-size: 1rem; }
+.req-log .details h3 { margin: 0 0 8px; font-size: 1rem; }
 .updates { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 10px; }
 .update { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
 .update-head { font-size: .88rem; color: var(--muted); }
@@ -143,12 +143,15 @@ h1 { font-size: 1.7rem; }
 .new-badge { color: var(--danger); font-weight: 600; white-space: nowrap; }
 .inline { display: inline-flex; gap: 6px; align-items: center; margin-inline-end: 12px; font-size: .9rem; }
 /* רוחבי עמודות הלוג (CSP לא מאפשר style בתוך ה-HTML) */
-#req-log col:nth-child(1) { inline-size: 9%; }
-#req-log col:nth-child(2) { inline-size: 24%; }
-#req-log col:nth-child(3) { inline-size: 8%; }
-#req-log col:nth-child(4) { inline-size: 6%; }
-#req-log col:nth-child(5) { inline-size: 8%; }
-#req-log col:nth-child(6) { inline-size: 11%; }
-#req-log col:nth-child(7) { inline-size: 14%; }
-#req-log col:nth-child(8) { inline-size: 8%; }
-#req-log col:nth-child(9) { inline-size: 12%; }
+.req-log col:nth-child(1) { inline-size: 9%; }
+.req-log col:nth-child(2) { inline-size: 24%; }
+.req-log col:nth-child(3) { inline-size: 8%; }
+.req-log col:nth-child(4) { inline-size: 6%; }
+.req-log col:nth-child(5) { inline-size: 8%; }
+.req-log col:nth-child(6) { inline-size: 11%; }
+.req-log col:nth-child(7) { inline-size: 14%; }
+.req-log col:nth-child(8) { inline-size: 8%; }
+.req-log col:nth-child(9) { inline-size: 12%; }
+
+.done-wrap { margin-block-start: 20px; border-block-start: 1px solid var(--border); padding-block-start: 12px; }
+.done-wrap > summary { cursor: pointer; font-weight: 600; color: var(--muted); }
