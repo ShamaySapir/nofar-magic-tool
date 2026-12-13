@@ -42,7 +42,7 @@ body {
 main { max-inline-size: 680px; margin-inline: auto; padding: 32px 16px 64px; }
 main.wide { max-inline-size: min(1100px, 96vw); }
 /* הטופס נשאר ברוחב נוח לקריאה גם כשהעמוד רחב; הלוג משתמש בכל הרוחב */
-#panel-requests #req-form, #panel-requests .req-login { max-inline-size: 680px; }
+#panel-requests #req-form, #panel-requests #req-login { max-inline-size: 680px; margin-inline: auto; }
 h1 { font-size: 1.7rem; }
 .subtitle { color: var(--muted); margin-block: 4px 12px; }
 .privacy { font-size: .9rem; color: var(--muted); margin-block-end: 20px; }
@@ -155,3 +155,7 @@ h1 { font-size: 1.7rem; }
 
 .done-wrap { margin-block-start: 20px; border-block-start: 1px solid var(--border); padding-block-start: 12px; }
 .done-wrap > summary { cursor: pointer; font-weight: 600; color: var(--muted); }
+
+.assign-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-block: 12px; }
+.assign-form label { display: flex; gap: 8px; align-items: center; }
+.assign-form select { min-inline-size: 200px; }

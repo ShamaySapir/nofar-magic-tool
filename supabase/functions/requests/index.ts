@@ -19,6 +19,7 @@ import {
   RATE_LIMIT_PER_HOUR,
   shortError,
   UPDATES_PER_HOUR,
+  validateAssign,
   validateFiles,
   validateLinks,
   validateRequest,
@@ -193,6 +194,26 @@ function defaultAssigneeName(): string {
   return (env("TRELLO_DEFAULT_ASSIGNEE", false) || "tzhalcity").trim().toLowerCase();
 }
 
+// מבצע/ת: מי שנבחר/ה, ואם לא נבחר/ה אף אחד/ת, חשבון ברירת המחדל של הצוות
+// (TRELLO_DEFAULT_ASSIGNEE, שם משתמש ב-Trello; ברירת מחדל tzhalcity). אם החשבון לא נמצא בלוח,
+// הדרישה נשארת בלי מבצע/ת ולא נכשלת.
+async function resolveAssignee(chosen: string | null): Promise<{ id: string | null; name: string | null }> {
+  if (chosen) {
+    const m = (await boardMembers()).find((x) => x.id === chosen);
+    if (!m) throw new ValidationError("המבצע/ת שנבחר/ה אינו/ה חבר/ה בלוח");
+    return { id: m.id, name: m.name };
+  }
+  const wanted = defaultAssigneeName();
+  try {
+    const d = (await boardMembers()).find((x) => x.username.toLowerCase() === wanted);
+    if (d) return { id: d.id, name: `${d.name} (ברירת מחדל)` };
+    console.error("default assignee not on board", wanted);
+  } catch (e) {
+    console.error("default assignee lookup failed", e);
+  }
+  return { id: null, name: null };
+}
+
 // ── פעולות ────────────────────────────────────────────────────────────────
 async function create(user: { id: string; name: string }, body: Row, files: File[] = []) {
   const input = validateRequest(body);
@@ -206,28 +227,8 @@ async function create(user: { id: string; name: string }, body: Row, files: File
   if (recent.length >= RATE_LIMIT_PER_HOUR) throw new HttpError(429, "נשלחו יותר מדי דרישות בשעה האחרונה, נסי שוב מאוחר יותר");
 
   // מבצע/ת: מי שנבחר/ה בטופס, ואם לא נבחר/ה אף אחד/ת, חשבון ברירת המחדל של הצוות
-  // (TRELLO_DEFAULT_ASSIGNEE, שם משתמש ב-Trello; ברירת מחדל tzhalcity). אם החשבון לא נמצא בלוח,
-  // הדרישה נשלחת בלי מבצע/ת ולא נכשלת.
-  let assignee_name = null;
-  const members = input.assignee_trello_id ? await boardMembers() : null;
-  if (input.assignee_trello_id) {
-    const m = members!.find((x) => x.id === input.assignee_trello_id);
-    if (!m) throw new ValidationError("המבצע/ת שנבחר/ה אינו/ה חבר/ה בלוח");
-    assignee_name = m.name;
-  } else {
-    const wanted = defaultAssigneeName();
-    try {
-      const d = (await boardMembers()).find((x) => x.username.toLowerCase() === wanted);
-      if (d) {
-        input.assignee_trello_id = d.id;
-        assignee_name = `${d.name} (ברירת מחדל)`;
-      } else {
-        console.error("default assignee not on board", wanted);
-      }
-    } catch (e) {
-      console.error("default assignee lookup failed", e);
-    }
-  }
+  const { id: assigneeId, name: assignee_name } = await resolveAssignee(input.assignee_trello_id);
+  input.assignee_trello_id = assigneeId;
 
   const [row] = await db("requests", {
     method: "POST",
@@ -296,6 +297,50 @@ async function addUpdate(user: { id: string; name: string; canUpdate: boolean },
   return { request, update, trello_synced };
 }
 
+// שינוי מבצע/ת של דרישה קיימת: מעדכן את הכרטיס ב-Trello ואת הלוג, ורושם בהיסטוריה
+async function assign(user: { id: string; name: string; canUpdate: boolean }, body: Row) {
+  if (!user.canUpdate) throw new HttpError(403, "אין לך הרשאה לשנות מבצע/ת");
+  const input = validateAssign(body);
+  const [req] = await db(`requests?id=eq.${input.id}&select=id,trello_card_id`);
+  if (!req) throw new HttpError(404, "הדרישה לא נמצאה");
+
+  const who = await resolveAssignee(input.assignee_trello_id);
+  if (req.trello_card_id) {
+    // idMembers מחליף את כל חברי הכרטיס. אם Trello נכשל, לא משנים כלום בלוג
+    const res = await fetch(`${TRELLO}/cards/${req.trello_card_id}?${trelloAuth()}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idMembers: who.id ?? "" }),
+    });
+    if (!res.ok) {
+      console.error("trello assign", res.status, (await res.text()).slice(0, 200));
+      throw new HttpError(502, "לא הצלחנו לעדכן את המבצע/ת בכרטיס ב-Trello");
+    }
+  }
+  const now = new Date().toISOString();
+  const [update] = await db("request_updates", {
+    method: "POST",
+    body: JSON.stringify({
+      request_id: input.id,
+      created_by: user.id,
+      author_name: user.name,
+      status: null,
+      message: who.name ? `המבצע/ת שונה ל-${who.name}` : "המבצע/ת הוסר/ה (אין מבצע/ת)",
+      link: null,
+    }),
+  });
+  const [request] = await db(`requests?id=eq.${input.id}`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      assignee_trello_id: who.id,
+      assignee_name: who.name,
+      last_update_at: update.created_at ?? now,
+      updated_at: now,
+    }),
+  });
+  return { request, update };
+}
+
 async function retry(body: Row) {
   const id = Number(body?.id);
   if (!Number.isInteger(id) || id <= 0) throw new ValidationError("מזהה לא תקין");
@@ -346,6 +391,7 @@ Deno.serve(async (req) => {
       }
       if (body?.action === "create") return json(200, { request: await create(user, body, files) });
       if (body?.action === "update") return json(200, await addUpdate(user, body));
+      if (body?.action === "assign") return json(200, await assign(user, body));
       if (body?.action === "retry") return json(200, { request: await retry(body) });
     }
     return json(400, { error: "פעולה לא מוכרת" });

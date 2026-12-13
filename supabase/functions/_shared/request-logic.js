@@ -86,6 +86,16 @@ export function validateUpdate(input) {
   return { id, status, message, link };
 }
 
+/** שינוי מבצע/ת של דרישה קיימת. מזהה ריק = חשבון ברירת המחדל. */
+export function validateAssign(input) {
+  if (!input || typeof input !== "object") throw new ValidationError("בקשה לא תקינה");
+  const id = Number(input.id);
+  if (!Number.isInteger(id) || id <= 0) throw new ValidationError("מזהה לא תקין");
+  const raw = input.assignee_trello_id == null ? "" : String(input.assignee_trello_id).trim();
+  if (raw && !/^[0-9a-f]{24}$/i.test(raw)) throw new ValidationError("מבצע/ת לא תקין/ה");
+  return { id, assignee_trello_id: raw || null };
+}
+
 /** טקסט התגובה שנשלחת לכרטיס ב-Trello. */
 export function buildComment(update, authorName) {
   const parts = [`**${authorName}**${update.status ? ` · ${WORK_STATUSES[update.status]}` : ""}`];

@@ -2,7 +2,7 @@
 // אין כאן שום מפתח סודי — המפתחות של Trello יושבים רק ב-Edge Function.
 
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
-import { MAX_FILES, validateFiles, validateLinks, validateUpdate, WORK_STATUSES, ValidationError } from "./supabase/functions/_shared/request-logic.js";
+import { MAX_FILES, validateFiles, validateLinks, validateAssign, validateUpdate, WORK_STATUSES, ValidationError } from "./supabase/functions/_shared/request-logic.js";
 
 const $ = (s) => document.querySelector(s);
 const SESSION_KEY = "nmt-session";
@@ -381,7 +381,7 @@ async function loadLog() {
   const empty = $("#req-log-empty");
   try {
     const rows = await authed(
-      `${SUPABASE_URL}/rest/v1/requests?select=id,created_at,requester_name,title,priority,due_date,assignee_name,status,trello_card_url,error,attachment_names,links,work_status,last_update_at&order=created_at.desc&limit=200`,
+      `${SUPABASE_URL}/rest/v1/requests?select=id,created_at,requester_name,title,priority,due_date,assignee_trello_id,assignee_name,status,trello_card_url,error,attachment_names,links,work_status,last_update_at&order=created_at.desc&limit=200`,
     );
     logRows = rows;
     const seen = loadSeen();
@@ -506,6 +506,45 @@ function updateForm(r, workCell, list, empty) {
   return form;
 }
 
+function assignForm(r, tr, list, empty) {
+  const form = document.createElement("form");
+  form.className = "assign-form";
+  form.noValidate = true;
+  const label = document.createElement("label");
+  label.textContent = "מבצע/ת: ";
+  const sel = document.createElement("select");
+  // אותה רשימה כמו בטופס הדרישה (חברי הלוח, בלי חשבון ברירת המחדל)
+  sel.replaceChildren(...[...$("#req-assignee").options].map((o) => new Option(o.text, o.value)));
+  sel.value = r.assignee_trello_id ?? "";
+  if (sel.value !== (r.assignee_trello_id ?? "")) sel.value = "";
+  label.append(sel);
+  const btn = document.createElement("button");
+  btn.type = "submit";
+  btn.className = "btn";
+  btn.textContent = "שני מבצע/ת";
+  form.append(label, btn);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    btn.disabled = true;
+    try {
+      const input = validateAssign({ id: r.id, assignee_trello_id: sel.value });
+      const res = await authed(FN_URL, { method: "POST", body: JSON.stringify({ action: "assign", ...input }) });
+      r.assignee_name = res.request.assignee_name;
+      r.assignee_trello_id = res.request.assignee_trello_id;
+      r.last_update_at = res.request.last_update_at ?? r.last_update_at;
+      tr.children[5].textContent = r.assignee_name || "—";
+      markSeen(r.id, r.last_update_at);
+      say("ok", "המבצע/ת עודכן/ה, גם בכרטיס ב-Trello ✓");
+      await loadHistory(r.id, list, empty);
+    } catch (err) {
+      say("error", err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  return form;
+}
+
 function toggleDetails(tr, r, workCell, toggle) {
   if (tr.nextElementSibling?.classList.contains("details")) {
     tr.nextElementSibling.remove();
@@ -525,7 +564,7 @@ function toggleDetails(tr, r, workCell, toggle) {
   empty.className = "hint";
   empty.textContent = "עוד אין עדכונים.";
   td.append(h, list, empty);
-  if (canUpdate) td.append(updateForm(r, workCell, list, empty));
+  if (canUpdate) td.append(assignForm(r, tr, list, empty), updateForm(r, workCell, list, empty));
   row.append(td);
   tr.after(row);
   markSeen(r.id, r.last_update_at);
