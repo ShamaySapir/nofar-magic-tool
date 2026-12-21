@@ -86,6 +86,16 @@
 
           <div class="row">
             <div>
+              <label for="req-category">תחום *</label>
+              <select id="req-category" required>
+                <option value="" selected disabled>— בחרי תחום —</option>
+                <option value="authorities">רשויות</option>
+                <option value="programs">תוכניות</option>
+                <option value="gantt">גאנט</option>
+                <option value="systems">מערכות</option>
+              </select>
+            </div>
+            <div>
               <label for="req-priority">דחיפות</label>
               <select id="req-priority">
                 <option value="low">נמוכה</option>
@@ -116,9 +126,9 @@
         <ul class="summary" id="req-summary" aria-label="סיכום דרישות לפי סטטוס" hidden></ul>
         <div class="table-wrap">
           <table id="req-log" class="req-log">
-            <colgroup><col><col><col><col><col><col><col><col><col></colgroup>
+            <colgroup><col><col><col><col><col><col><col><col><col><col></colgroup>
             <thead>
-              <tr><th>נשלח</th><th>כותרת</th><th>מבקש/ת</th><th>דחיפות</th><th>יעד</th><th>מבצע/ת</th><th>סטטוס</th><th>שליחה</th><th>עדכונים</th></tr>
+              <tr><th>נשלח</th><th>כותרת</th><th>תחום</th><th>מבקש/ת</th><th>דחיפות</th><th>יעד</th><th>מבצע/ת</th><th>סטטוס</th><th>שליחה</th><th>עדכונים</th></tr>
             </thead>
             <tbody></tbody>
           </table>
@@ -128,9 +138,9 @@
           <summary>דרישות שהושלמו (<span id="req-done-count">0</span>)</summary>
           <div class="table-wrap">
             <table id="req-log-done" class="req-log">
-            <colgroup><col><col><col><col><col><col><col><col><col></colgroup>
+            <colgroup><col><col><col><col><col><col><col><col><col><col></colgroup>
             <thead>
-              <tr><th>נשלח</th><th>כותרת</th><th>מבקש/ת</th><th>דחיפות</th><th>יעד</th><th>מבצע/ת</th><th>סטטוס</th><th>שליחה</th><th>עדכונים</th></tr>
+              <tr><th>נשלח</th><th>כותרת</th><th>תחום</th><th>מבקש/ת</th><th>דחיפות</th><th>יעד</th><th>מבצע/ת</th><th>סטטוס</th><th>שליחה</th><th>עדכונים</th></tr>
             </thead>
               <tbody></tbody>
             </table>

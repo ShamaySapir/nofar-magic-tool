@@ -2,13 +2,15 @@
 // אין כאן שום מפתח סודי — המפתחות של Trello יושבים רק ב-Edge Function.
 
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
-import { MAX_FILES, validateFiles, validateLinks, validateAssign, validateUpdate, WORK_STATUSES, ValidationError } from "./supabase/functions/_shared/request-logic.js";
+import { CATEGORIES, MAX_FILES, validateFiles, validateLinks, validateAssign, validateCategory, validateUpdate, WORK_STATUSES, ValidationError } from "./supabase/functions/_shared/request-logic.js";
 
 const $ = (s) => document.querySelector(s);
 const SESSION_KEY = "nmt-session";
 const FN_URL = `${SUPABASE_URL}/functions/v1/requests`;
 const configured = !SUPABASE_URL.includes("YOUR-PROJECT") && !SUPABASE_ANON_KEY.startsWith("YOUR-");
 
+// אינדקסי העמודות בטבלת הלוג
+const COL = { category: 2, assignee: 6 };
 const PRIORITY = { low: "נמוכה", normal: "רגילה", high: "גבוהה", urgent: "דחוף" };
 let canUpdate = false;
 let logRows = [];
@@ -248,10 +250,12 @@ async function submit(e) {
     title: $("#req-title").value,
     description: $("#req-description").value,
     priority: $("#req-priority").value,
+    category: $("#req-category").value,
     due_date: $("#req-due").value || null,
     assignee_trello_id: $("#req-assignee").value || null,
   };
   if (!body.title.trim()) { say("error", "יש למלא כותרת"); $("#req-title").focus(); return; }
+  if (!body.category) { say("error", "יש לבחור תחום"); $("#req-category").focus(); return; }
   const files = [...picked];
   try {
     validateFiles(files);
@@ -332,7 +336,7 @@ function buildRow(r, seen) {
   }
 
   const partial = r.status === "sent" && r.error;
-  const st = cell(partial ? "⚠️ נשלח, ללא חלק מהקבצים" : STATUS[r.status] ?? r.status, `st-${r.status}`);
+  const st = cell(partial ? "⚠️ נשלח, עם הערה" : STATUS[r.status] ?? r.status, `st-${r.status}`);
   if (r.error) st.title = r.error;
   if (r.status !== "sent") {
     const b = document.createElement("button");
@@ -364,6 +368,7 @@ function buildRow(r, seen) {
   tr.append(
     cell(fmtDate.format(new Date(r.created_at))),
     title,
+    cell(CATEGORIES[r.category] ?? "—"),
     cell(r.requester_name),
     cell(PRIORITY[r.priority] ?? r.priority, `pr-${r.priority}`),
     cell(r.due_date ? fmtDay.format(new Date(`${r.due_date}T12:00:00`)) : "—"),
@@ -398,7 +403,7 @@ async function loadLog() {
   const empty = $("#req-log-empty");
   try {
     const rows = await authed(
-      `${SUPABASE_URL}/rest/v1/requests?select=id,created_at,requester_name,title,priority,due_date,assignee_trello_id,assignee_name,status,trello_card_url,error,attachment_names,links,work_status,last_update_at&order=created_at.desc&limit=200`,
+      `${SUPABASE_URL}/rest/v1/requests?select=id,created_at,requester_name,title,category,priority,due_date,assignee_trello_id,assignee_name,status,trello_card_url,error,attachment_names,links,work_status,last_update_at&order=created_at.desc&limit=200`,
     );
     logRows = rows;
     renderSummary(rows);
@@ -550,9 +555,46 @@ function assignForm(r, tr, list, empty) {
       r.assignee_name = res.request.assignee_name;
       r.assignee_trello_id = res.request.assignee_trello_id;
       r.last_update_at = res.request.last_update_at ?? r.last_update_at;
-      tr.children[5].textContent = r.assignee_name || "—";
+      tr.children[COL.assignee].textContent = r.assignee_name || "—";
       markSeen(r.id, r.last_update_at);
       say("ok", "המבצע/ת עודכן/ה, גם בכרטיס ב-Trello ✓");
+      await loadHistory(r.id, list, empty);
+    } catch (err) {
+      say("error", err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  return form;
+}
+
+function categoryForm(r, tr, list, empty) {
+  const form = document.createElement("form");
+  form.className = "assign-form";
+  form.noValidate = true;
+  const label = document.createElement("label");
+  label.textContent = "תחום: ";
+  const sel = document.createElement("select");
+  sel.append(new Option("— בחרי תחום —", ""));
+  for (const [k, v] of Object.entries(CATEGORIES)) sel.append(new Option(v, k));
+  sel.value = r.category ?? "";
+  label.append(sel);
+  const btn = document.createElement("button");
+  btn.type = "submit";
+  btn.className = "btn";
+  btn.textContent = "שני תחום";
+  form.append(label, btn);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    btn.disabled = true;
+    try {
+      const input = validateCategory({ id: r.id, category: sel.value });
+      const res = await authed(FN_URL, { method: "POST", body: JSON.stringify({ action: "set_category", ...input }) });
+      r.category = res.request.category;
+      r.last_update_at = res.request.last_update_at ?? r.last_update_at;
+      tr.children[COL.category].textContent = CATEGORIES[r.category] ?? "—";
+      markSeen(r.id, r.last_update_at);
+      say("ok", "התחום עודכן, גם בלייבל בכרטיס ב-Trello ✓");
       await loadHistory(r.id, list, empty);
     } catch (err) {
       say("error", err.message);
@@ -573,7 +615,7 @@ function toggleDetails(tr, r, workCell, toggle) {
   const row = document.createElement("tr");
   row.className = "details";
   const td = document.createElement("td");
-  td.colSpan = 9;
+  td.colSpan = 10;
   const h = document.createElement("h3");
   h.textContent = `עדכונים: ${r.title}`;
   const list = document.createElement("ul");
@@ -582,7 +624,7 @@ function toggleDetails(tr, r, workCell, toggle) {
   empty.className = "hint";
   empty.textContent = "עוד אין עדכונים.";
   td.append(h, list, empty);
-  if (canUpdate) td.append(assignForm(r, tr, list, empty), updateForm(r, workCell, list, empty));
+  if (canUpdate) td.append(categoryForm(r, tr, list, empty), assignForm(r, tr, list, empty), updateForm(r, workCell, list, empty));
   row.append(td);
   tr.after(row);
   markSeen(r.id, r.last_update_at);

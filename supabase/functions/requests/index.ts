@@ -11,6 +11,7 @@
 
 import {
   buildCard,
+  CATEGORIES,
   buildComment,
   corsHeaders,
   linkLabel,
@@ -20,6 +21,7 @@ import {
   shortError,
   UPDATES_PER_HOUR,
   validateAssign,
+  validateCategory,
   validateFiles,
   validateLinks,
   validateRequest,
@@ -159,6 +161,18 @@ async function sendToTrello(row: Row, files: { file: File; name: string }[] = []
   const card: Row = buildCard(row, { toolUrl: env("TOOL_URL", false) });
   if (!card.due) delete card.due;
   if (!card.idMembers.length) delete card.idMembers;
+  // לייבל התחום. אם אין לייבל כזה בלוח, הכרטיס נוצר בלי לייבל והדרישה מסומנת בהערה
+  let labelNote = "";
+  if (row.category) {
+    try {
+      const lid = await categoryLabelId(row.category);
+      if (lid) card.idLabels = [lid];
+      else labelNote = `לא נמצא לייבל "${CATEGORIES[row.category as keyof typeof CATEGORIES]}" בלוח`;
+    } catch (e) {
+      console.error("category label lookup failed", e);
+      labelNote = "הלייבל של התחום לא הוצמד";
+    }
+  }
   let patch: Row;
   try {
     const res = await fetch(`${TRELLO}/cards?${trelloAuth()}`, {
@@ -173,7 +187,7 @@ async function sendToTrello(row: Row, files: { file: File; name: string }[] = []
         status: "sent",
         trello_card_id: c.id,
         trello_card_url: c.shortUrl ?? c.url,
-        error: failed.length ? `הכרטיס נוצר אבל לא צורפו: ${failed.join(", ").slice(0, 300)}` : null,
+        error: [failed.length ? `הכרטיס נוצר אבל לא צורפו: ${failed.join(", ").slice(0, 300)}` : "", labelNote].filter(Boolean).join(" · ") || null,
       };
     } else {
       patch = { status: "failed", error: shortError(res.status, await res.text()) };
@@ -212,6 +226,23 @@ async function resolveAssignee(chosen: string | null): Promise<{ id: string | nu
     console.error("default assignee lookup failed", e);
   }
   return { id: null, name: null };
+}
+
+// לייבלים של הלוח לפי שם. הם נוצרים ידנית בלוח (רשויות, תוכניות, גאנט, מערכות)
+async function boardLabels(): Promise<{ id: string; name: string }[]> {
+  const res = await fetch(
+    `${TRELLO}/boards/${encodeURIComponent(env("TRELLO_BOARD_ID"))}/labels?fields=name&limit=1000&${trelloAuth()}`,
+  );
+  if (!res.ok) {
+    console.error("trello labels", res.status, await res.text());
+    throw new HttpError(502, "לא הצלחתי לטעון את הלייבלים מ-Trello");
+  }
+  return await res.json();
+}
+
+async function categoryLabelId(category: string): Promise<string | null> {
+  const name = CATEGORIES[category as keyof typeof CATEGORIES];
+  return (await boardLabels()).find((l) => l.name.trim() === name)?.id ?? null;
 }
 
 // ── פעולות ────────────────────────────────────────────────────────────────
@@ -341,6 +372,54 @@ async function assign(user: { id: string; name: string; canUpdate: boolean }, bo
   return { request, update };
 }
 
+// שינוי תחום של דרישה קיימת: מחליף את לייבל התחום בכרטיס ב-Trello, מעדכן את הלוג ורושם בהיסטוריה
+async function setCategory(user: { id: string; name: string; canUpdate: boolean }, body: Row) {
+  if (!user.canUpdate) throw new HttpError(403, "אין לך הרשאה לשנות תחום");
+  const input = validateCategory(body);
+  const [req] = await db(`requests?id=eq.${input.id}&select=id,trello_card_id`);
+  if (!req) throw new HttpError(404, "הדרישה לא נמצאה");
+  const label = CATEGORIES[input.category as keyof typeof CATEGORIES];
+
+  if (req.trello_card_id) {
+    const all = await boardLabels();
+    const wantedId = all.find((l) => l.name.trim() === label)?.id;
+    if (!wantedId) throw new HttpError(409, `לא נמצא לייבל "${label}" בלוח ב-Trello`);
+    const cardRes = await fetch(`${TRELLO}/cards/${req.trello_card_id}?fields=idLabels&${trelloAuth()}`);
+    if (!cardRes.ok) throw new HttpError(502, "לא הצלחנו לקרוא את הכרטיס ב-Trello");
+    const current: string[] = (await cardRes.json()).idLabels ?? [];
+    // מסירים לייבלי תחום אחרים ומשאירים את שאר הלייבלים של הכרטיס
+    const categoryNames = new Set(Object.values(CATEGORIES));
+    const categoryIds = new Set(all.filter((l) => categoryNames.has(l.name.trim())).map((l) => l.id));
+    const next = [...current.filter((id) => !categoryIds.has(id)), wantedId];
+    const res = await fetch(`${TRELLO}/cards/${req.trello_card_id}?${trelloAuth()}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idLabels: next.join(",") }),
+    });
+    if (!res.ok) {
+      console.error("trello category", res.status, (await res.text()).slice(0, 200));
+      throw new HttpError(502, "לא הצלחנו לעדכן את התחום בכרטיס ב-Trello");
+    }
+  }
+  const now = new Date().toISOString();
+  const [update] = await db("request_updates", {
+    method: "POST",
+    body: JSON.stringify({
+      request_id: input.id,
+      created_by: user.id,
+      author_name: user.name,
+      status: null,
+      message: `התחום שונה ל-${label}`,
+      link: null,
+    }),
+  });
+  const [request] = await db(`requests?id=eq.${input.id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ category: input.category, last_update_at: update.created_at ?? now, updated_at: now }),
+  });
+  return { request, update };
+}
+
 async function retry(body: Row) {
   const id = Number(body?.id);
   if (!Number.isInteger(id) || id <= 0) throw new ValidationError("מזהה לא תקין");
@@ -392,6 +471,7 @@ Deno.serve(async (req) => {
       if (body?.action === "create") return json(200, { request: await create(user, body, files) });
       if (body?.action === "update") return json(200, await addUpdate(user, body));
       if (body?.action === "assign") return json(200, await assign(user, body));
+      if (body?.action === "set_category") return json(200, await setCategory(user, body));
       if (body?.action === "retry") return json(200, { request: await retry(body) });
     }
     return json(400, { error: "פעולה לא מוכרת" });
