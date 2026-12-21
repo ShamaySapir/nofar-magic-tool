@@ -390,10 +390,14 @@ function renderSummary(rows) {
   ul.replaceChildren(
     ...Object.entries(WORK_STATUSES).map(([k, label]) => {
       const li = document.createElement("li");
-      li.className = `sum-badge ws-${k}`;
+      li.className = `sum-card ws-${k}`;
       const n = document.createElement("strong");
+      n.className = "sum-num";
       n.textContent = String(count(k));
-      li.append(`${label} `, n);
+      const name = document.createElement("span");
+      name.className = "sum-label";
+      name.textContent = label;
+      li.append(n, name);
       return li;
     }),
   );
