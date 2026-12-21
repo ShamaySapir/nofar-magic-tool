@@ -117,7 +117,7 @@ h1 { font-size: 1.7rem; }
 .table-wrap { overflow-x: auto; margin-block-start: 8px; }
 .req-log { border-collapse: collapse; inline-size: 100%; table-layout: fixed; min-inline-size: 800px; font-size: .88rem; }
 .req-log th, .req-log td { text-align: start; padding: 8px 6px; border-block-end: 1px solid var(--border); vertical-align: top; }
-.req-log th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.req-log th { color: var(--muted); font-weight: 600; }
 .req-log td { overflow-wrap: anywhere; }
 .req-log a { color: var(--primary); }
 .req-log tbody:empty { display: none; }
@@ -133,15 +133,15 @@ h1 { font-size: 1.7rem; }
 .ws-waiting { color: #9a6700; }
 .ws-done { color: var(--ok); }
 .req-log col:nth-child(1) { inline-size: 8%; }
-.req-log col:nth-child(2) { inline-size: 20%; }
-.req-log col:nth-child(3) { inline-size: 7%; }
+.req-log col:nth-child(2) { inline-size: 18%; }
+.req-log col:nth-child(3) { inline-size: 8%; }
 .req-log col:nth-child(4) { inline-size: 8%; }
-.req-log col:nth-child(5) { inline-size: 6%; }
-.req-log col:nth-child(6) { inline-size: 8%; }
+.req-log col:nth-child(5) { inline-size: 8%; }
+.req-log col:nth-child(6) { inline-size: 9%; }
 .req-log col:nth-child(7) { inline-size: 11%; }
 .req-log col:nth-child(8) { inline-size: 12%; }
 .req-log col:nth-child(9) { inline-size: 8%; }
-.req-log col:nth-child(10) { inline-size: 12%; }
+.req-log col:nth-child(10) { inline-size: 10%; }
 .req-log .details h3 { margin: 0 0 8px; font-size: 1rem; }
 .updates { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 10px; }
 .update { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
@@ -161,5 +161,16 @@ h1 { font-size: 1.7rem; }
 .assign-form label { display: flex; gap: 8px; align-items: center; }
 .assign-form select { min-inline-size: 200px; }
 
-.summary { list-style: none; padding: 0; margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.sum-badge { border: 1px solid currentColor; border-radius: 999px; padding: 2px 10px; font-size: .85rem; }
+/* כרטיסיות סיכום בראש מסך הדרישות: בכל רוחב הדף, חמש בשורה ובמסך צר נשברות */
+.summary { list-style: none; padding: 0; margin: 0 0 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.summary[hidden], .filters[hidden] { display: none; }
+.sum-card { display: grid; gap: 2px; justify-items: center; text-align: center; padding: 14px 8px; background: var(--bg, #fff); border: 1px solid var(--border); border-block-start: 4px solid currentColor; border-radius: 10px; }
+.sum-num { font-size: 2.2rem; line-height: 1.1; font-weight: 700; }
+.sum-label { font-size: .95rem; color: var(--muted); }
+
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-block: 12px 0; }
+.filters select { inline-size: auto; min-inline-size: 0; font-size: .85rem; padding: 4px 8px; }
+.sort-btn { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: start; }
+.sort-arrow { display: inline-block; inline-size: 1.4em; padding-inline-start: .3em; }
+.sort-btn:hover { text-decoration: underline; }
+.sort-arrow:empty { display: none; }
