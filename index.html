@@ -64,6 +64,7 @@
       </form>
 
       <div id="req-app" hidden>
+        <ul class="summary" id="req-summary" aria-label="סיכום דרישות לפי סטטוס" hidden></ul>
         <p class="who">מחוברת כ-<span id="req-user" dir="ltr"></span> · <button type="button" class="link" id="req-logout">התנתקי</button></p>
 
         <form id="req-form" class="form" novalidate>
@@ -123,7 +124,6 @@
             <button type="button" class="link" id="req-refresh">רענון ↻</button>
           </span>
         </div>
-        <ul class="summary" id="req-summary" aria-label="סיכום דרישות לפי סטטוס" hidden></ul>
         <div class="filters" id="req-filters" role="group" aria-label="סינון הלוג" hidden>
           <select id="f-category" aria-label="סינון לפי תחום"></select>
           <select id="f-priority" aria-label="סינון לפי דחיפות"></select>
