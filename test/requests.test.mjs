@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {
-  validateAssign, validateUpdate, buildComment, WORK_STATUSES,
+  validateAssign, validateCategory, CATEGORIES, validateUpdate, buildComment, WORK_STATUSES,
   validateFiles, validateLinks, safeFileName, linkLabel, MAX_FILE_BYTES,
   validateRequest, buildCard, corsHeaders, shortError, formatDate, ValidationError, MAX_TITLE,
 } from "../supabase/functions/_shared/request-logic.js";
@@ -10,8 +10,8 @@ const t = (name, fn) => { fn(); n++; console.log("ok -", name); };
 const bad = (input, re) => assert.throws(() => validateRequest(input), (e) => e instanceof ValidationError && re.test(e.message));
 
 t("valid request is trimmed and defaulted", () => {
-  assert.deepEqual(validateRequest({ title: "  דוח חדש ", description: " פרטים " }), {
-    title: "דוח חדש", description: "פרטים", priority: "normal", due_date: null, assignee_trello_id: null,
+  assert.deepEqual(validateRequest({ title: "  דוח חדש ", description: " פרטים ", category: "programs" }), {
+    title: "דוח חדש", description: "פרטים", priority: "normal", category: "programs", due_date: null, assignee_trello_id: null,
   });
 });
 
@@ -22,17 +22,17 @@ t("missing / too long title rejected", () => {
 });
 
 t("priority, date and assignee validated", () => {
-  bad({ title: "a", priority: "now" }, /דחיפות/);
-  bad({ title: "a", due_date: "2026-02-30" }, /תאריך/);
-  bad({ title: "a", due_date: "31/12/2026" }, /תאריך/);
-  bad({ title: "a", assignee_trello_id: "abc" }, /מבצע/);
-  const ok = validateRequest({ title: "a", priority: "urgent", due_date: "2026-12-31", assignee_trello_id: "5f1a2b3c4d5e6f7a8b9c0d1e" });
+  bad({ title: "a", category: "gantt", priority: "now" }, /דחיפות/);
+  bad({ title: "a", category: "gantt", due_date: "2026-02-30" }, /תאריך/);
+  bad({ title: "a", category: "gantt", due_date: "31/12/2026" }, /תאריך/);
+  bad({ title: "a", category: "gantt", assignee_trello_id: "abc" }, /מבצע/);
+  const ok = validateRequest({ title: "a", category: "systems", priority: "urgent", due_date: "2026-12-31", assignee_trello_id: "5f1a2b3c4d5e6f7a8b9c0d1e" });
   assert.equal(ok.due_date, "2026-12-31");
   assert.equal(ok.assignee_trello_id, "5f1a2b3c4d5e6f7a8b9c0d1e");
 });
 
 t("prototype keys are not accepted as priority", () => {
-  bad({ title: "a", priority: "toString" }, /דחיפות/);
+  bad({ title: "a", category: "gantt", priority: "toString" }, /דחיפות/);
 });
 
 t("card contains requester, priority, due, assignee and link", () => {
@@ -138,6 +138,17 @@ t("assign: validation", () => {
   badWith(() => validateAssign({ id: 0, assignee_trello_id: "" }), /מזהה/);
   badWith(() => validateAssign({ id: 5, assignee_trello_id: "xyz" }), /מבצע/);
   badWith(() => validateAssign(null), /בקשה/);
+});
+
+t("category: required, from the fixed list, no prototype keys", () => {
+  bad({ title: "a" }, /לבחור תחום/);
+  bad({ title: "a", category: "" }, /לבחור תחום/);
+  bad({ title: "a", category: "other" }, /תחום לא תקין/);
+  bad({ title: "a", category: "toString" }, /תחום לא תקין/);
+  assert.deepEqual(Object.values(CATEGORIES), ["רשויות", "תוכניות", "גאנט", "מערכות"]);
+  assert.deepEqual(validateCategory({ id: "3", category: "gantt" }), { id: 3, category: "gantt" });
+  assert.throws(() => validateCategory({ id: 3, category: "x" }), ValidationError);
+  assert.throws(() => validateCategory({ id: 0, category: "gantt" }), ValidationError);
 });
 
 console.log(`\n${n} tests passed`);

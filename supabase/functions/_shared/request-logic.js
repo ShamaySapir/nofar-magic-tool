@@ -6,6 +6,13 @@ export const PRIORITIES = {
   high: "גבוהה",
   urgent: "דחוף",
 };
+// תחום הדרישה. בטרלו מסומן בלייבל בשם הערך בעברית (הלייבלים נוצרים ידנית בלוח)
+export const CATEGORIES = {
+  authorities: "רשויות",
+  programs: "תוכניות",
+  gantt: "גאנט",
+  systems: "מערכות",
+};
 export const MAX_TITLE = 200;
 export const MAX_DESCRIPTION = 5000;
 export const RATE_LIMIT_PER_HOUR = 20;
@@ -44,6 +51,7 @@ export function validateRequest(input) {
   const title = String(input.title ?? "").trim();
   const description = String(input.description ?? "").trim();
   const priority = String(input.priority ?? "normal");
+  const category = String(input.category ?? "");
   const dueRaw = input.due_date == null ? "" : String(input.due_date).trim();
   const assignee = input.assignee_trello_id == null ? "" : String(input.assignee_trello_id).trim();
 
@@ -51,6 +59,8 @@ export function validateRequest(input) {
   if (title.length > MAX_TITLE) throw new ValidationError(`הכותרת ארוכה מ-${MAX_TITLE} תווים`);
   if (description.length > MAX_DESCRIPTION) throw new ValidationError(`התיאור ארוך מ-${MAX_DESCRIPTION} תווים`);
   if (!Object.hasOwn(PRIORITIES, priority)) throw new ValidationError("דחיפות לא תקינה");
+  if (!category) throw new ValidationError("יש לבחור תחום");
+  if (!Object.hasOwn(CATEGORIES, category)) throw new ValidationError("תחום לא תקין");
   if (dueRaw && !isRealDate(dueRaw)) throw new ValidationError("תאריך יעד לא תקין");
   if (assignee && !/^[0-9a-f]{24}$/i.test(assignee)) throw new ValidationError("מבצע/ת לא תקין/ה");
 
@@ -58,9 +68,20 @@ export function validateRequest(input) {
     title,
     description,
     priority,
+    category,
     due_date: dueRaw || null,
     assignee_trello_id: assignee || null,
   };
+}
+
+/** שינוי תחום של דרישה קיימת. */
+export function validateCategory(input) {
+  if (!input || typeof input !== "object") throw new ValidationError("בקשה לא תקינה");
+  const id = Number(input.id);
+  if (!Number.isInteger(id) || id <= 0) throw new ValidationError("מזהה לא תקין");
+  const category = String(input.category ?? "");
+  if (!Object.hasOwn(CATEGORIES, category)) throw new ValidationError("תחום לא תקין");
+  return { id, category };
 }
 
 /** בודק עדכון טיפול: לפחות סטטוס או הודעה; קישור https אופציונלי. */
