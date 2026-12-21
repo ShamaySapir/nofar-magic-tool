@@ -2,6 +2,7 @@
 // אין כאן שום מפתח סודי — המפתחות של Trello יושבים רק ב-Edge Function.
 
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
+import { SORT_KEYS, NONE, EMPTY_FILTERS, hasFilters, filterRows, sortRows, nextSort, distinct } from "./log-view.js";
 import { CATEGORIES, MAX_FILES, validateFiles, validateLinks, validateAssign, validateCategory, validateUpdate, WORK_STATUSES, ValidationError } from "./supabase/functions/_shared/request-logic.js";
 
 const $ = (s) => document.querySelector(s);
@@ -10,6 +11,8 @@ const FN_URL = `${SUPABASE_URL}/functions/v1/requests`;
 const configured = !SUPABASE_URL.includes("YOUR-PROJECT") && !SUPABASE_ANON_KEY.startsWith("YOUR-");
 
 // אינדקסי העמודות בטבלת הלוג
+// כמה דרישות אחרונות נטענות ללוג (מקסימום של סופבייס לבקשה: 1000)
+const LOG_LIMIT = 500;
 const COL = { category: 2, assignee: 6 };
 const PRIORITY = { low: "נמוכה", normal: "רגילה", high: "גבוהה", urgent: "דחוף" };
 let canUpdate = false;
@@ -397,28 +400,107 @@ function renderSummary(rows) {
   ul.hidden = rows.length === 0;
 }
 
+// ── מיון וסינון ───────────────────────────────────────────────────────────
+// מצב המיון נשמר לכל טבלה בנפרד, והסינון משותף לשתיהן. נשכחים ברענון הדף
+const sorts = { "req-log": null, "req-log-done": null };
+let filters = { ...EMPTY_FILTERS };
+
+const FILTER_FIELDS = {
+  category: { all: "כל התחומים", options: () => [...Object.entries(CATEGORIES), [NONE, "ללא תחום"]] },
+  priority: { all: "כל הדחיפויות", options: () => Object.entries(PRIORITY) },
+  work_status: { all: "כל הסטטוסים", options: () => Object.entries(WORK_STATUSES) },
+  assignee: { all: "כל המבצעים", options: (rows) => [...distinct(rows, "assignee_name").map((v) => [v, v]), [NONE, "ללא מבצע/ת"]] },
+  requester: { all: "כל המבקשים", options: (rows) => distinct(rows, "requester_name").map((v) => [v, v]) },
+  send: { all: "כל סטטוסי השליחה", options: () => Object.entries(STATUS) },
+};
+
+function renderFilters(rows) {
+  for (const [field, def] of Object.entries(FILTER_FIELDS)) {
+    const sel = $(`#f-${field}`);
+    sel.replaceChildren(new Option(def.all, ""), ...def.options(rows).map(([v, label]) => new Option(label, v)));
+    sel.value = filters[field];
+    if (sel.value !== filters[field]) { filters[field] = ""; sel.value = ""; } // הערך נעלם מהנתונים
+  }
+  $("#f-clear").hidden = !hasFilters(filters);
+  $("#req-filters").hidden = rows.length === 0;
+}
+
+function renderSortHeaders() {
+  for (const [id, sort] of Object.entries(sorts)) {
+    document.querySelectorAll(`#${id} thead th`).forEach((th, i) => {
+      const key = SORT_KEYS[i].key;
+      const active = sort?.key === key;
+      th.setAttribute("aria-sort", active ? (sort.dir === "asc" ? "ascending" : "descending") : "none");
+      th.querySelector(".sort-arrow").textContent = active ? (sort.dir === "asc" ? " ▲" : " ▼") : "";
+    });
+  }
+}
+
+// עוטף כל כותרת בכפתור מיון (פעם אחת)
+function initSortHeaders() {
+  for (const id of Object.keys(sorts)) {
+    document.querySelectorAll(`#${id} thead th`).forEach((th, i) => {
+      const key = SORT_KEYS[i].key;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "sort-btn";
+      const arrow = document.createElement("span");
+      arrow.className = "sort-arrow";
+      btn.append(th.textContent, arrow);
+      btn.addEventListener("click", () => {
+        sorts[id] = nextSort(sorts[id], key);
+        renderLog();
+      });
+      th.replaceChildren(btn);
+    });
+  }
+}
+
+function initFilters() {
+  for (const field of Object.keys(FILTER_FIELDS)) {
+    $(`#f-${field}`).addEventListener("change", (e) => {
+      filters[field] = e.target.value;
+      renderLog();
+    });
+  }
+  $("#f-clear").addEventListener("click", () => {
+    filters = { ...EMPTY_FILTERS };
+    renderLog();
+  });
+}
+
+// בונה את שתי הטבלאות מהנתונים שכבר נטענו (בלי פנייה לשרת)
+function renderLog() {
+  const empty = $("#req-log-empty");
+  const seen = loadSeen();
+  const onlyNew = $("#req-only-new").checked;
+  renderFilters(logRows);
+  renderSortHeaders();
+  const base = onlyNew ? logRows.filter((r) => hasNew(r, seen)) : logRows;
+  const shown = filterRows(base, filters);
+  // פתוחות בלוג הראשי; רק "הושלם" עובר ללוג המקופל
+  const open = sortRows(shown.filter((r) => r.work_status !== "done"), sorts["req-log"]);
+  const done = sortRows(shown.filter((r) => r.work_status === "done"), sorts["req-log-done"]);
+  $("#req-log tbody").replaceChildren(...open.map((r) => buildRow(r, seen)));
+  $("#req-log-done tbody").replaceChildren(...done.map((r) => buildRow(r, seen)));
+  $("#req-done").hidden = done.length === 0;
+  $("#req-done-count").textContent = String(done.length);
+  empty.hidden = open.length > 0;
+  empty.textContent = !logRows.length
+    ? "עוד אין דרישות."
+    : hasFilters(filters)
+      ? "אין דרישות פתוחות שתואמות לסינון."
+      : onlyNew ? "אין דרישות עם עדכון חדש." : "אין דרישות פתוחות.";
+}
+
 async function loadLog() {
-  const tbody = $("#req-log tbody");
-  const doneBody = $("#req-log-done tbody");
   const empty = $("#req-log-empty");
   try {
-    const rows = await authed(
-      `${SUPABASE_URL}/rest/v1/requests?select=id,created_at,requester_name,title,category,priority,due_date,assignee_trello_id,assignee_name,status,trello_card_url,error,attachment_names,links,work_status,last_update_at&order=created_at.desc&limit=200`,
+    logRows = await authed(
+      `${SUPABASE_URL}/rest/v1/requests?select=id,created_at,requester_name,title,category,priority,due_date,assignee_trello_id,assignee_name,status,trello_card_url,error,attachment_names,links,work_status,last_update_at&order=created_at.desc&limit=${LOG_LIMIT}`,
     );
-    logRows = rows;
-    renderSummary(rows);
-    const seen = loadSeen();
-    const onlyNew = $("#req-only-new").checked;
-    const shown = onlyNew ? rows.filter((r) => hasNew(r, seen)) : rows;
-    // פתוחות בלוג הראשי; רק "הושלם" עובר ללוג המקופל
-    const open = shown.filter((r) => r.work_status !== "done");
-    const done = shown.filter((r) => r.work_status === "done");
-    tbody.replaceChildren(...open.map((r) => buildRow(r, seen)));
-    doneBody.replaceChildren(...done.map((r) => buildRow(r, seen)));
-    $("#req-done").hidden = done.length === 0;
-    $("#req-done-count").textContent = String(done.length);
-    empty.hidden = open.length > 0;
-    empty.textContent = onlyNew && rows.length ? "אין דרישות עם עדכון חדש." : rows.length ? "אין דרישות פתוחות." : "עוד אין דרישות.";
+    renderSummary(logRows);
+    renderLog();
   } catch (err) {
     empty.hidden = false;
     empty.textContent = err.message;
@@ -651,7 +733,9 @@ export function showRequests() {
     });
     $("#req-logout").addEventListener("click", () => logout());
     $("#req-refresh").addEventListener("click", loadLog);
-    $("#req-only-new").addEventListener("change", loadLog);
+    $("#req-only-new").addEventListener("change", renderLog);
+    initSortHeaders();
+    initFilters();
     $("#req-description").addEventListener("input", (e) => {
       $("#req-count").textContent = `${e.target.value.length}/5000`;
     });

@@ -20,8 +20,10 @@ jobs:
           node-version: 22
       - name: Syntax check of site scripts
         run: |
-          for f in app.js requests.js excel.js config.js; do node --check "$f"; done
+          for f in app.js requests.js log-view.js excel.js config.js; do node --check "$f"; done
       - name: Excel split/merge tests
         run: node test/test.mjs
       - name: Requests logic tests
         run: node test/requests.test.mjs
+      - name: Log sort and filter tests
+        run: node test/log-view.test.mjs

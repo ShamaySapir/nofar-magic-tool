@@ -124,6 +124,15 @@
           </span>
         </div>
         <ul class="summary" id="req-summary" aria-label="סיכום דרישות לפי סטטוס" hidden></ul>
+        <div class="filters" id="req-filters" role="group" aria-label="סינון הלוג" hidden>
+          <select id="f-category" aria-label="סינון לפי תחום"></select>
+          <select id="f-priority" aria-label="סינון לפי דחיפות"></select>
+          <select id="f-work_status" aria-label="סינון לפי סטטוס"></select>
+          <select id="f-assignee" aria-label="סינון לפי מבצע/ת"></select>
+          <select id="f-requester" aria-label="סינון לפי מבקש/ת"></select>
+          <select id="f-send" aria-label="סינון לפי סטטוס שליחה"></select>
+          <button type="button" class="link" id="f-clear" hidden>נקי סינון ✕</button>
+        </div>
         <div class="table-wrap">
           <table id="req-log" class="req-log">
             <colgroup><col><col><col><col><col><col><col><col><col><col></colgroup>
