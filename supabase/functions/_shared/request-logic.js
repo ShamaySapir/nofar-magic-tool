@@ -12,6 +12,7 @@ export const CATEGORIES = {
   programs: "תוכניות",
   gantt: "גאנט",
   systems: "מערכות",
+  communities: "קהילות",
 };
 export const MAX_TITLE = 200;
 export const MAX_DESCRIPTION = 5000;
