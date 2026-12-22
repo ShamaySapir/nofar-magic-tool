@@ -145,7 +145,7 @@ t("category: required, from the fixed list, no prototype keys", () => {
   bad({ title: "a", category: "" }, /לבחור תחום/);
   bad({ title: "a", category: "other" }, /תחום לא תקין/);
   bad({ title: "a", category: "toString" }, /תחום לא תקין/);
-  assert.deepEqual(Object.values(CATEGORIES), ["רשויות", "תוכניות", "גאנט", "מערכות"]);
+  assert.deepEqual(Object.values(CATEGORIES), ["רשויות", "תוכניות", "גאנט", "מערכות", "קהילות"]);
   assert.deepEqual(validateCategory({ id: "3", category: "gantt" }), { id: 3, category: "gantt" });
   assert.throws(() => validateCategory({ id: 3, category: "x" }), ValidationError);
   assert.throws(() => validateCategory({ id: 0, category: "gantt" }), ValidationError);
