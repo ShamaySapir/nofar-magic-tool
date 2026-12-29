@@ -174,3 +174,8 @@ h1 { font-size: 1.7rem; }
 .sort-arrow { display: inline-block; inline-size: 1.4em; padding-inline-start: .3em; }
 .sort-btn:hover { text-decoration: underline; }
 .sort-arrow:empty { display: none; }
+
+/* טופס עריכה אחד בהיסטוריה */
+.edit-row { display: flex; gap: 12px; flex-wrap: wrap; margin-block-end: 8px; }
+.edit-field { display: flex; gap: 6px; align-items: center; }
+.edit-field select { min-inline-size: 150px; }

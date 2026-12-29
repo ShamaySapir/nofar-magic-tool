@@ -559,18 +559,34 @@ async function loadHistory(id, list, empty) {
   }
 }
 
-function updateForm(r, workCell, list, empty) {
+// טופס אחד לעריכת דרישה: תחום, מבצע/ת, סטטוס והודעה. נשלח רק מה ששונה.
+function editForm(r, tr, workCell, list, empty) {
   const form = document.createElement("form");
-  form.className = "form update-form";
+  form.className = "form update-form edit-form";
   form.noValidate = true;
+  const field = (text, control) => {
+    const label = document.createElement("label");
+    label.className = "edit-field";
+    label.append(`${text}: `, control);
+    return label;
+  };
+  const cat = document.createElement("select");
+  cat.append(new Option("— בחרי תחום —", ""));
+  for (const [k, v] of Object.entries(CATEGORIES)) cat.append(new Option(v, k));
+  cat.value = r.category ?? "";
+  const who = document.createElement("select");
+  // אותה רשימה כמו בטופס הדרישה (חברי הלוח, בלי חשבון ברירת המחדל)
+  who.replaceChildren(...[...$("#req-assignee").options].map((o) => new Option(o.text, o.value)));
+  who.value = r.assignee_trello_id ?? "";
+  if (who.value !== (r.assignee_trello_id ?? "")) who.value = "";
+  let whoStart = who.value; // לא "ברירת מחדל" שגויה אם המבצע/ת לא ברשימה
   const sel = document.createElement("select");
-  sel.setAttribute("aria-label", "סטטוס חדש");
-  sel.append(new Option("— ללא שינוי סטטוס —", ""));
   for (const [k, v] of Object.entries(WORK_STATUSES)) sel.append(new Option(v, k));
+  sel.value = r.work_status;
   const msg = document.createElement("textarea");
   msg.rows = 3;
   msg.maxLength = 2000;
-  msg.placeholder = "עדכון, תשובה, שאלה…";
+  msg.placeholder = "עדכון, תשובה, שאלה… (אופציונלי)";
   msg.setAttribute("aria-label", "הודעה");
   const link = document.createElement("input");
   link.type = "url";
@@ -580,112 +596,82 @@ function updateForm(r, workCell, list, empty) {
   const btn = document.createElement("button");
   btn.type = "submit";
   btn.className = "btn";
-  btn.textContent = "שמרי עדכון ▸";
-  form.append(sel, msg, link, btn);
+  btn.textContent = "שמרי ▸";
+  const row = document.createElement("div");
+  row.className = "edit-row";
+  row.append(field("תחום", cat), field("מבצע/ת", who), field("סטטוס", sel));
+  form.append(row, msg, link, btn);
+
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const post = (body) => authed(FN_URL, { method: "POST", body: JSON.stringify(body) });
+    const changes = [];
+    if (cat.value !== (r.category ?? "")) changes.push("category");
+    if (who.value !== whoStart) changes.push("assignee");
+    const newStatus = sel.value !== r.work_status ? sel.value : null;
+    const hasUpdate = newStatus !== null || msg.value.trim() || link.value.trim();
+    if (hasUpdate) changes.push("update");
+    if (!changes.length) {
+      say("error", "לא שונה כלום");
+      return;
+    }
     let input;
     try {
-      input = validateUpdate({ id: r.id, status: sel.value, message: msg.value, link: link.value });
+      if (changes.includes("category")) validateCategory({ id: r.id, category: cat.value });
+      if (changes.includes("assignee")) validateAssign({ id: r.id, assignee_trello_id: who.value });
+      if (hasUpdate) input = validateUpdate({ id: r.id, status: newStatus, message: msg.value, link: link.value });
     } catch (err) {
       if (!(err instanceof ValidationError)) throw err;
       say("error", err.message);
       return;
     }
     btn.disabled = true;
+    const saved = [];
+    const wasDone = r.work_status === "done";
+    let warn = false;
     try {
-      const res = await authed(FN_URL, { method: "POST", body: JSON.stringify({ action: "update", ...input }) });
-      say(res.trello_synced ? "ok" : "warn",
-        res.trello_synced ? "העדכון נשמר ונוסף כתגובה בכרטיס ✓" : "העדכון נשמר, אבל לא נוסף כתגובה בכרטיס ב-Trello.");
-      if (input.status) {
-        r.work_status = input.status;
-        workCell.textContent = WORK_STATUSES[input.status];
-        workCell.className = `ws-${input.status}`;
+      if (changes.includes("category")) {
+        const res = await post({ action: "set_category", id: r.id, category: cat.value });
+        r.category = res.request.category;
+        r.last_update_at = res.request.last_update_at ?? r.last_update_at;
+        tr.children[COL.category].textContent = CATEGORIES[r.category] ?? "—";
+        saved.push("תחום");
       }
-      form.reset();
-      r.last_update_at = res.request?.last_update_at ?? r.last_update_at;
+      if (changes.includes("assignee")) {
+        const res = await post({ action: "assign", id: r.id, assignee_trello_id: who.value });
+        r.assignee_name = res.request.assignee_name;
+        r.assignee_trello_id = res.request.assignee_trello_id;
+        whoStart = who.value;
+        r.last_update_at = res.request.last_update_at ?? r.last_update_at;
+        tr.children[COL.assignee].textContent = r.assignee_name || "—";
+        saved.push("מבצע/ת");
+      }
+      if (hasUpdate) {
+        const res = await post({ action: "update", ...input });
+        warn = !res.trello_synced;
+        if (input.status) {
+          r.work_status = input.status;
+          workCell.textContent = WORK_STATUSES[input.status];
+          workCell.className = `ws-${input.status}`;
+        }
+        r.last_update_at = res.request?.last_update_at ?? r.last_update_at;
+        saved.push(input.status ? "סטטוס" : "הודעה");
+        msg.value = "";
+        link.value = "";
+      }
       markSeen(r.id, r.last_update_at);
-      await loadHistory(r.id, list, empty);
+      say(warn ? "warn" : "ok",
+        warn ? `נשמר (${saved.join(", ")}), אבל העדכון לא נוסף כתגובה בכרטיס ב-Trello.` : `נשמר: ${saved.join(", ")} ✓`);
     } catch (err) {
-      say("error", err.message);
+      say("error", saved.length ? `נשמר: ${saved.join(", ")}. לא נשמר: ${err.message}` : err.message);
     } finally {
       btn.disabled = false;
     }
-  });
-  return form;
-}
-
-function assignForm(r, tr, list, empty) {
-  const form = document.createElement("form");
-  form.className = "assign-form";
-  form.noValidate = true;
-  const label = document.createElement("label");
-  label.textContent = "מבצע/ת: ";
-  const sel = document.createElement("select");
-  // אותה רשימה כמו בטופס הדרישה (חברי הלוח, בלי חשבון ברירת המחדל)
-  sel.replaceChildren(...[...$("#req-assignee").options].map((o) => new Option(o.text, o.value)));
-  sel.value = r.assignee_trello_id ?? "";
-  if (sel.value !== (r.assignee_trello_id ?? "")) sel.value = "";
-  label.append(sel);
-  const btn = document.createElement("button");
-  btn.type = "submit";
-  btn.className = "btn";
-  btn.textContent = "שני מבצע/ת";
-  form.append(label, btn);
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    btn.disabled = true;
-    try {
-      const input = validateAssign({ id: r.id, assignee_trello_id: sel.value });
-      const res = await authed(FN_URL, { method: "POST", body: JSON.stringify({ action: "assign", ...input }) });
-      r.assignee_name = res.request.assignee_name;
-      r.assignee_trello_id = res.request.assignee_trello_id;
-      r.last_update_at = res.request.last_update_at ?? r.last_update_at;
-      tr.children[COL.assignee].textContent = r.assignee_name || "—";
-      markSeen(r.id, r.last_update_at);
-      say("ok", "המבצע/ת עודכן/ה, גם בכרטיס ב-Trello ✓");
-      await loadHistory(r.id, list, empty);
-    } catch (err) {
-      say("error", err.message);
-    } finally {
-      btn.disabled = false;
-    }
-  });
-  return form;
-}
-
-function categoryForm(r, tr, list, empty) {
-  const form = document.createElement("form");
-  form.className = "assign-form";
-  form.noValidate = true;
-  const label = document.createElement("label");
-  label.textContent = "תחום: ";
-  const sel = document.createElement("select");
-  sel.append(new Option("— בחרי תחום —", ""));
-  for (const [k, v] of Object.entries(CATEGORIES)) sel.append(new Option(v, k));
-  sel.value = r.category ?? "";
-  label.append(sel);
-  const btn = document.createElement("button");
-  btn.type = "submit";
-  btn.className = "btn";
-  btn.textContent = "שני תחום";
-  form.append(label, btn);
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    btn.disabled = true;
-    try {
-      const input = validateCategory({ id: r.id, category: sel.value });
-      const res = await authed(FN_URL, { method: "POST", body: JSON.stringify({ action: "set_category", ...input }) });
-      r.category = res.request.category;
-      r.last_update_at = res.request.last_update_at ?? r.last_update_at;
-      tr.children[COL.category].textContent = CATEGORIES[r.category] ?? "—";
-      markSeen(r.id, r.last_update_at);
-      say("ok", "התחום עודכן, גם בלייבל בכרטיס ב-Trello ✓");
-      await loadHistory(r.id, list, empty);
-    } catch (err) {
-      say("error", err.message);
-    } finally {
-      btn.disabled = false;
+    if (saved.length) {
+      renderSummary(logRows);
+      // דרישה שעברה בין פתוחות להושלמו עוברת ללוג השני (הטופס ייסגר)
+      if (wasDone !== (r.work_status === "done")) renderLog();
+      else await loadHistory(r.id, list, empty);
     }
   });
   return form;
@@ -710,7 +696,7 @@ function toggleDetails(tr, r, workCell, toggle) {
   empty.className = "hint";
   empty.textContent = "עוד אין עדכונים.";
   td.append(h, list, empty);
-  if (canUpdate) td.append(categoryForm(r, tr, list, empty), assignForm(r, tr, list, empty), updateForm(r, workCell, list, empty));
+  if (canUpdate) td.append(editForm(r, tr, workCell, list, empty));
   row.append(td);
   tr.after(row);
   markSeen(r.id, r.last_update_at);
