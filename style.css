@@ -175,7 +175,7 @@ h1 { font-size: 1.7rem; }
 .sort-btn:hover { text-decoration: underline; }
 .sort-arrow:empty { display: none; }
 
-/* טופס עריכה אחד בהיסטוריה */
-.edit-row { display: flex; gap: 12px; flex-wrap: wrap; margin-block-end: 8px; }
-.edit-field { display: flex; gap: 6px; align-items: center; }
-.edit-field select { min-inline-size: 150px; }
+/* טופס עריכה אחד בהיסטוריה: השדות בשורה אחת, התווית והרשימה לא נשברות */
+.edit-row { display: flex; gap: 12px 20px; flex-wrap: wrap; align-items: flex-end; margin-block-end: 8px; }
+.form .edit-field { display: flex; flex-direction: column; gap: 4px; margin: 0; white-space: nowrap; }
+.form .edit-field select { inline-size: auto; min-inline-size: 170px; }
